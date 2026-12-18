@@ -36,8 +36,11 @@ $saves = New-Object System.Collections.ArrayList
 $labels = @{}   # folder -> which launcher it's for, shown in the list
 function Add-Unique($list, $p, $label) {
   if (-not $p) { return }
-  $full = [IO.Path]::GetFullPath($p).TrimEnd('\')
-  if (-not ($list | Where-Object { $_ -ieq $full })) { [void]$list.Add($full); $labels[$full.ToLower()] = $label }
+  $full = Resolve-RealPath $p                          # one entry per real folder, junctions followed
+  $given = [IO.Path]::GetFullPath($p).TrimEnd('\')
+  $have = $list | Where-Object { $_ -ieq $full }
+  if (-not $have) { [void]$list.Add($full); $labels[$full.ToLower()] = $label + $(if ($given -ine $full) { ", via $given" } else { '' }) }
+  elseif ($labels[$full.ToLower()] -notlike "*$label*") { $labels[$full.ToLower()] += " = $label (the same folder)" }
 }
 function Add-Saves($p, $label) {
   if (-not $p) { return }

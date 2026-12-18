@@ -4,7 +4,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ModName = 'twocar-garages'
-$ModVersion = '1.0.0'
+$ModVersion = '1.0.1'
 $App = Join-Path $env:LOCALAPPDATA 'TwoCarGarages'          # tools, the built mod, save backups, the install record
 $Record = Join-Path $App 'installed.json'
 $ArchiveRel = 'rpf\pack\story000\story000.rpf'              # where the loader finds the rebuilt archive, under a mods folder
@@ -107,6 +107,27 @@ function Find-LayerExes([string]$name, [int]$depth = 5) {
       Where-Object { $_.FullName -notmatch '\\(deps|build|incremental|examples|Windows|ProgramData|\$Recycle\.Bin)\\' }
   }
   $found | Sort-Object FullName -Unique
+}
+
+# The folder a path really is, following junctions and symbolic links on the way (two names for one folder,
+# like a %LOCALAPPDATA%\victory junction to darner, must not be treated as two folders).
+function Resolve-RealPath([string]$p) {
+  $full = [IO.Path]::GetFullPath($p).TrimEnd('\')
+  for ($round = 0; $round -lt 8; $round++) {
+    $parts = $full.Split('\'); $cur = $parts[0] + '\'; $changed = $false
+    for ($i = 1; $i -lt $parts.Count; $i++) {
+      $cur = Join-Path $cur $parts[$i]
+      $item = Get-Item -LiteralPath $cur -Force -ErrorAction SilentlyContinue
+      if ($item -and ($item.LinkType -eq 'Junction' -or $item.LinkType -eq 'SymbolicLink') -and $item.Target) {
+        $t = @($item.Target)[0]
+        if (-not [IO.Path]::IsPathRooted($t)) { $t = Join-Path (Split-Path $cur) $t }
+        $rest = if ($i + 1 -lt $parts.Count) { '\' + (($parts[($i + 1)..($parts.Count - 1)]) -join '\') } else { '' }
+        $full = ([IO.Path]::GetFullPath($t).TrimEnd('\')) + $rest; $changed = $true; break
+      }
+    }
+    if (-not $changed) { return $full }
+  }
+  return $full
 }
 
 function Read-Record {

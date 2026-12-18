@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.0.0 (first release).** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.0.1.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -144,6 +144,12 @@ The installer does all three from your own files. `data/garages.json` holds the 
 then where car 2 should go and **Record car #2 spot**; it checks the gap and writes `spots.txt`. Offline tests:
 `lua tools/test.lua` inside `dev/recorder` (Lua 5.4). `dev/research` has the scripts used to read the catalog, the
 real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
+
+## Changes
+
+- **1.0.1:** two launcher folders that are really one folder (a junction or link, for example a VIctory folder that
+  points to darner's) are installed into once; 1.0.0 gave the second name its own 20 GB copy.
+- **1.0.0:** first release.
 
 ## Credits
 
