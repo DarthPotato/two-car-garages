@@ -82,6 +82,13 @@ What the installer does, in order:
 Options for the command line (`scripts\install.ps1`): `-DryRun` (build and check everything, change nothing),
 `-GameDir`, `-ModsFolder a,b`, `-SavesFolder a,b`, `-NoAutoDetect`, `-SkipSaves`, `-Yes`.
 
+## Known issue: larp-more-better
+
+The mod installs into larp-more-better, but the current mod loader (vicerpf-modloader 0.1.x) doesn't hook there yet,
+so its garages stay one-car. A fix is waiting to be merged:
+[vicerpf-modloader#1](https://github.com/0x000NULL/vicerpf-modloader/pull/1). Once it's in a loader release, a new
+version of this mod will use it. larp / LarpCity, VODKA, VIctory and darner work now.
+
 ## Uninstall
 
 Close the game and double-click **Uninstall Two-Car Garages.bat**. It removes the mod from every folder it was
