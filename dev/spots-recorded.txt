@@ -1,0 +1,24 @@
+# Two-Car Garages: car spots recorded in game (2026-12-17). car1= replaces the game's own spot (slotid_vehicle_0), spot= is car #2 (slotid_vehicle_1).
+# <property> <x> <y> <z> <heading> <name>; z is a car's centre (the build uses the game spot's floor height instead).
+car1=0xD11302F8 -1405.884 -694.800 2.771 3.2974 7th Ave Garage
+spot=0xD11302F8 -1409.226 -695.266 2.771 3.3433 7th Ave Garage
+car1=0x3CE76600 -5443.888 3590.856 67.669 1.3451 Mitchel Auto Center
+spot=0x3CE76600 -5445.147 3594.333 67.669 1.3662 Mitchel Auto Center
+car1=0x4035403B -6840.405 17.542 8.944 4.8159 Vela Rota Drive Garage
+spot=0x4035403B -6840.435 14.559 8.778 4.8430 Vela Rota Drive Garage
+car1=0x846AE545 -1708.268 2637.758 13.125 3.2863 Persistence Road Garage
+spot=0x846AE545 -1711.439 2638.332 14.211 3.3227 Persistence Road Garage
+car1=0x7223969A -2684.891 4032.141 24.872 5.1696 Wyatt Motors
+spot=0x7223969A -2683.729 4029.805 24.871 5.2091 Wyatt Motors
+car1=0x1D2920C4 1509.596 2057.440 5.960 3.6654 Bonita Court Garage
+spot=0x1D2920C4 1507.523 2055.681 5.960 3.7513 Bonita Court Garage
+car1=0x25797657 1821.141 1022.003 4.147 4.6806 Atlantic Court Garage
+spot=0x25797657 1821.762 1019.000 4.252 4.7544 Atlantic Court Garage
+car1=0x03A8C82A -979.772 1378.607 3.817 6.2564 Del Rio Boulevard Garage
+spot=0x03A8C82A -976.704 1378.421 4.889 0.0451 Del Rio Boulevard Garage
+car1=0x6B73F22B -6626.262 3659.740 4.914 3.4458 Port Gellhorn Station Garage
+spot=0x6B73F22B -6629.895 3658.843 4.650 3.4764 Port Gellhorn Station Garage
+car1=0x82398B06 1947.328 863.904 3.565 4.6287 Shore Court Garage
+spot=0x82398B06 1947.199 860.641 3.600 4.6210 Shore Court Garage
+car1=0x3A65E599 -3987.734 -3002.066 4.521 3.3255 Paradise Garage
+spot=0x3A65E599 -3991.196 -3001.869 4.245 3.3380 Paradise Garage
