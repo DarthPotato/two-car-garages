@@ -110,12 +110,9 @@ if (-not $Yes) {
   Show-Plan
 }
 if ($mods.Count -eq 0) { Stop-Install 'no mods folder to install into. Run again with -ModsFolder <folder>.' }
-$drive = Get-PSDrive ((Split-Path $mods[0] -Qualifier).TrimEnd(':'))
-$needGB = 21
 Write-Host ''
-Write-Note ("The mod needs about $needGB GB free on " + $drive.Name + ': (' + [math]::Round($drive.Free / 1GB) + ' GB free now): one edited copy of a 20 GB game archive.')
-Write-Note 'Other mods folders on the same drive share that copy; a folder on another drive, or one that already holds other vicerpf mods, gets its own.'
-if ($drive.Free -lt $needGB * 1GB -and -not $DryRun) { Stop-Install "not enough free space on $($drive.Name):." }
+Write-Note 'The mod adds about 10 MB to each mods folder: two small edited archives, which the mod loader gives the'
+Write-Note 'game as loose files. Nothing of the game is rebuilt. (Version 1.0.x wrote a 20 GB archive copy; it is removed.)'
 if (-not $Yes) {
   $a = Read-Host 'Install now? (Y/N)'
   if ($a -notmatch '^[Yy]') { Write-Host 'Cancelled: nothing was changed.'; exit 0 }
@@ -124,67 +121,100 @@ if (-not $Yes) {
 # ---- 3. tools ---------------------------------------------------------------------------------------------------
 Write-Step 'Tools'
 $vicerpf = Get-Vicerpf; Write-Ok "vicerpf: $vicerpf"
+$loader = Get-Loader; Write-Ok "mod loader ${LoaderVersion}: $loader"
 $node = Get-Node; Write-Ok "Node.js: $node"
+$exe = Join-Path $game 'game_scarlett_master.exe'
 
 # ---- 4. build the edit from your own game files ------------------------------------------------------------------
 Write-Step 'Building the edit from your game files'
 $work = Join-Path $App 'build'
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory -Force $work | Out-Null
-Invoke-Vicerpf $vicerpf @('convert', "$story/data/itemdatabase/catalog_sp.rpf/catalog_sp.zmt", '-o', (Join-Path $work 'catalog'))
-Invoke-Vicerpf $vicerpf @('convert', "$story/levels/americas/script_data.rpf/realestate_data.zmt", '-o', (Join-Path $work 'realestate'))
+# 1. the two small archives, as your game has them
+$orig = Join-Path $work 'orig'
+Invoke-Vicerpf $vicerpf @('extract', $story, '-p', 'data/itemdatabase/catalog_sp.rpf', '-o', $orig, '--exe', $exe)
+Invoke-Vicerpf $vicerpf @('extract', $story, '-p', 'levels/americas/script_data.rpf', '-o', $orig, '--exe', $exe)
+$origCat = Join-Path $orig 'story000.rpf\data\itemdatabase\catalog_sp.rpf'
+$origRea = Join-Path $orig 'story000.rpf\levels\americas\script_data.rpf'
+if (-not (Test-Path $origCat) -or -not (Test-Path $origRea)) { Stop-Install 'vicerpf did not extract the two archives (is this build 1.0.2.1?).' }
+# 2. their garage data as XML, and the garage changes on it
+Invoke-Vicerpf $vicerpf @('convert', "$origCat/catalog_sp.zmt", '-o', (Join-Path $work 'catalog'), '--exe', $exe)
+Invoke-Vicerpf $vicerpf @('convert', "$origRea/realestate_data.zmt", '-o', (Join-Path $work 'realestate'), '--exe', $exe)
 $cat = @(Get-ChildItem (Join-Path $work 'catalog') -Recurse -Filter *.zmt.xml)
 $rea = @(Get-ChildItem (Join-Path $work 'realestate') -Recurse -Filter *.zmt.xml)
-if ($cat.Count -ne 1 -or $rea.Count -ne 1) { Stop-Install 'vicerpf did not extract the two files (is this build 1.0.2.1?).' }
-$modDir = Join-Path $App "mod\$ModName"
-if (Test-Path $modDir) { Remove-Item $modDir -Recurse -Force }
-& $node $Helper build $cat[0].FullName $rea[0].FullName $Garages $modDir
+if ($cat.Count -ne 1 -or $rea.Count -ne 1) { Stop-Install 'vicerpf did not convert the two files (is this build 1.0.2.1?).' }
+$edits = Join-Path $work 'edits'
+& $node $Helper build $cat[0].FullName $rea[0].FullName $Garages $edits
 if ($LASTEXITCODE -ne 0) { Stop-Install 'building the edit failed (see above).' }
-Invoke-Vicerpf $vicerpf @('mod', 'init', $modDir, '--name', $ModName, '--game', $game)
-Invoke-Vicerpf $vicerpf @('mod', 'check', $game, $modDir)
-Write-Ok 'built and checked'
+$editCat = Join-Path $edits 'pack\story000\story000.rpf\data\itemdatabase\catalog_sp.rpf\catalog_sp.zmt.xml'
+$editRea = Join-Path $edits 'pack\story000\story000.rpf\levels\americas\script_data.rpf\realestate_data.zmt.xml'
+# 3. rebuild just those two archives: a small folder holding them stands in for the game folder
+$mini = Join-Path $work 'mini'; $miniMod = Join-Path $work 'mini-mod'; $packed = Join-Path $work 'packed'
+New-Item -ItemType Directory -Force $mini, (Join-Path $miniMod 'catalog_sp.rpf'), (Join-Path $miniMod 'script_data.rpf') | Out-Null
+Copy-Item $origCat, $origRea $mini
+Copy-Item $editCat (Join-Path $miniMod 'catalog_sp.rpf')
+Copy-Item $editRea (Join-Path $miniMod 'script_data.rpf')
+Invoke-Vicerpf $vicerpf @('mod', 'pack', $mini, $miniMod, '-o', $packed, '--exe', $exe)
+$newCat = Join-Path $packed 'catalog_sp.rpf'; $newRea = Join-Path $packed 'script_data.rpf'
+if (-not (Test-Path $newCat) -or -not (Test-Path $newRea)) { Stop-Install 'vicerpf did not write the two archives.' }
+# 4. check: read back, they hold exactly the garage changes
+$check = Join-Path $work 'check'
+Invoke-Vicerpf $vicerpf @('convert', "$newCat/catalog_sp.zmt", '-o', $check, '--exe', $exe)
+Invoke-Vicerpf $vicerpf @('convert', "$newRea/realestate_data.zmt", '-o', $check, '--exe', $exe)
+function Get-XmlData($f) { ((Get-Content $f -Raw) -replace "`r", '' -replace '(?m)^\s*<!--.*-->\s*\n', '') }   # the data, without comments
+foreach ($pair in @(@('catalog_sp.zmt.xml', $editCat), @('realestate_data.zmt.xml', $editRea))) {
+  $back = @(Get-ChildItem $check -Recurse -Filter $pair[0])
+  if ($back.Count -ne 1 -or (Get-XmlData $back[0].FullName) -ne (Get-XmlData $pair[1])) {
+    Stop-Install "the rebuilt $($pair[0]) does not read back as the garage changes."
+  }
+}
+Write-Ok ('built and checked: two archives, {0:N1} MB' -f (((Get-Item $newCat).Length + (Get-Item $newRea).Length) / 1MB))
 
 # ---- 5. install into each mods folder --------------------------------------------------------------------------
+# 1.0.x wrote a rebuilt 20 GB story000.rpf (vicerpf mod install) or a hard link to one: take it out of this folder.
+function Remove-OldArchive($m, $prev) {
+  $mj = Join-Path $m 'vicerpf\mods.json'
+  if ((Test-Path $mj) -and ((Get-Content $mj -Raw | ConvertFrom-Json).mods | Where-Object { $_.name -eq $ModName })) {
+    Invoke-Vicerpf $vicerpf @('mod', 'uninstall', $game, $ModName, '--mods', $m)
+    Write-Ok "$m : the 1.0.x archive copy is removed"
+  } elseif ($prev -and $prev.Method -eq 'link' -and (Test-Path (Join-Path $m $ArchiveRel))) {
+    Remove-Item (Join-Path $m $ArchiveRel) -Force
+    Write-Ok "$m : the 1.0.x shared archive link is removed"
+  }
+  foreach ($d in @('rpf\pack\story000', 'rpf\pack', 'rpf')) {
+    $p = Join-Path $m $d
+    if ((Test-Path $p) -and -not (Get-ChildItem $p -Recurse -File | Where-Object { $_.Name -ne 'vicerpf-signed.txt' })) { Remove-Item $p -Recurse -Force }
+  }
+}
 $old = Read-Record
 $installed = New-Object System.Collections.ArrayList
 if (-not $DryRun) {
   Write-Step 'Installing'
   Assert-GameClosed
-  $primary = $null
   foreach ($m in $mods) {
     New-Item -ItemType Directory -Force $m | Out-Null
-    $archive = Join-Path $m $ArchiveRel
     $prev = if ($old) { $old.Mods | Where-Object { $_.Path -ieq $m } } else { $null }
-    if ($prev -and $prev.Method -eq 'link' -and (Test-Path $archive)) { Remove-Item $archive -Force }   # relinked below
-    $managed = Test-Path (Join-Path $m 'vicerpf\mods.json')
-    if ($managed -and $primary) {
-      # set up by an earlier run with only this mod in it: take that copy out and share the primary's instead
-      $list = Get-Content (Join-Path $m 'vicerpf\mods.json') -Raw | ConvertFrom-Json
-      if (-not ($list.mods | Where-Object { $_.name -ne $ModName }) -and ((Split-Path $m -Qualifier) -ieq (Split-Path $primary -Qualifier))) {
-        Invoke-Vicerpf $vicerpf @('mod', 'uninstall', $game, $ModName, '--mods', $m)
-        $managed = Test-Path (Join-Path $m 'vicerpf\mods.json')
-        if ($managed) { $l2 = Get-Content (Join-Path $m 'vicerpf\mods.json') -Raw | ConvertFrom-Json; if (-not $l2.mods) { $managed = $false } }
-      }
+    Remove-OldArchive $m $prev
+    # the mod loader: 0.2 or newer reads loose files
+    $dll = Join-Path $m 'vicerpf_mods.dll'
+    $added = [bool]($prev -and $prev.AddedLoader)
+    if (-not (Test-Path $dll)) { Copy-Item $loader $dll; $added = $true; Write-Ok "$m : mod loader $LoaderVersion added" }
+    else {
+      $h = (Get-FileHash $dll -Algorithm SHA256).Hash.ToLower()
+      if ($h -eq $LoaderSha256) { }
+      elseif ($OlderLoaders.ContainsKey($h)) { Copy-Item $loader $dll -Force; Write-Ok "$m : mod loader updated from $($OlderLoaders[$h]) to $LoaderVersion" }
+      else { Write-Warn "$m : another build of the mod loader is here, left alone (loose files need vicerpf-modloader 0.2 or newer)" }
     }
-    $hadLoader = Test-Path (Join-Path $m 'vicerpf_mods.dll')
-    if ($prev) { $hadLoader = $hadLoader -and -not $prev.AddedLoader }
-    $sameDrive = $primary -and ((Split-Path $m -Qualifier) -ieq (Split-Path $primary -Qualifier))
-    if ($sameDrive -and -not $managed -and -not (Test-Path $archive)) {
-      if (-not (Test-Path (Join-Path $m 'vicerpf_mods.dll'))) { Invoke-Vicerpf $vicerpf @('mod', 'loader', '--mods', $m, '--yes') }
-      New-Item -ItemType Directory -Force (Split-Path $archive) | Out-Null
-      New-Item -ItemType HardLink -Path $archive -Target (Join-Path $primary $ArchiveRel) | Out-Null
-      [void]$installed.Add([pscustomobject]@{ Path = $m; Method = 'link'; AddedLoader = -not $hadLoader; LinkedFrom = $primary })
-      Write-Ok "$m (shares the copy in $primary)"
-    } else {
-      Invoke-Vicerpf $vicerpf @('mod', 'loader', '--mods', $m, '--yes')
-      Invoke-Vicerpf $vicerpf @('mod', 'install', $game, $modDir, '--mods', $m)
-      # this folder's copy holds only our edit (no other vicerpf mod), so other folders may share it
-      $list = Get-Content (Join-Path $m 'vicerpf\mods.json') -Raw | ConvertFrom-Json
-      $alone = -not ($list.mods | Where-Object { $_.name -ne $ModName })
-      if (-not $primary -and $alone) { $primary = $m }
-      [void]$installed.Add([pscustomobject]@{ Path = $m; Method = 'vicerpf'; AddedLoader = -not $hadLoader })
-      Write-Ok "$m"
+    # the two small archives, as loose files under the story pack's mount
+    $dst = Join-Path $m $LooseRel
+    if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
+    foreach ($pair in @(@($newCat, $LooseFiles[0]), @($newRea, $LooseFiles[1]))) {
+      $to = Join-Path $dst $pair[1]
+      New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+      Copy-Item $pair[0] $to
     }
+    [void]$installed.Add([pscustomobject]@{ Path = $m; Method = 'loose'; AddedLoader = $added })
+    Write-Ok "$m : installed"
   }
   $keep = if ($old) { @($old.Mods | Where-Object { $p = $_.Path; -not ($mods | Where-Object { $_ -ieq $p }) }) } else { @() }
   @{ Version = $ModVersion; Game = $game; Date = (Get-Date -Format s); Mods = @($installed) + $keep; Saves = @($saves) } |

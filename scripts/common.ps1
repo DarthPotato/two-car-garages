@@ -4,15 +4,28 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ModName = 'twocar-garages'
-$ModVersion = '1.0.1'
+$ModVersion = '1.1.0'
 $App = Join-Path $env:LOCALAPPDATA 'TwoCarGarages'          # tools, the built mod, save backups, the install record
 $Record = Join-Path $App 'installed.json'
-$ArchiveRel = 'rpf\pack\story000\story000.rpf'              # where the loader finds the rebuilt archive, under a mods folder
+$ArchiveRel = 'rpf\pack\story000\story000.rpf'              # 1.0.x: the rebuilt 20 GB archive, under a mods folder
+$LooseRel = "loose\$ModName"                               # 1.1: our loose files, under a mods folder
+# The two small archives inside the story pack (mount story000) that hold the garage data, as loose files.
+$LooseFiles = @('story000\data\itemdatabase\catalog_sp.rpf', 'story000\levels\americas\script_data.rpf')
 
 # The tools, from their official releases only, each checked before use.
-$VicerpfVersion = 'v0.4.0'
+$VicerpfVersion = 'v0.5.0'
 $VicerpfUrl = "https://github.com/0x000NULL/vicerpf/releases/download/$VicerpfVersion/vicerpf-$VicerpfVersion-windows-x64.zip"
-$VicerpfSha256 = '6a3161dfe80466b796e583e94589dca2a98610c4bb42ef494fcf3df600ca86fa'
+$VicerpfSha256 = '3b998d65694b0b0a17f694053369ccef1c5ca83e520cd9be02b4f036f0f8c1ed'
+# vicerpf-modloader 0.2 reads loose files (mods\loose\<mod>\<mount>\<path>) without rebuilding any archive.
+$LoaderVersion = 'v0.2.1'
+$LoaderUrl = "https://github.com/0x000NULL/vicerpf-modloader/releases/download/$LoaderVersion/vicerpf_mods.dll"
+$LoaderSha256 = '342c9e718b0dc9620e2ac4603783f467f84d5818d8e1c18af46782f7485c58bb'
+# Official loaders older than that one, which the installer may replace with it (anything else is left alone).
+$OlderLoaders = @{
+  '0d09b392b65ce32cadcd727a5a9a7bc158ed28572deb2f0e100a0cea0310ea69' = 'v0.1.0'
+  '7914c16d3349c9a123355cc4f73e91dd1a6ff98d6b621649fe9865c31ba44de2' = 'v0.1.1'
+  '6e7fdf778cfdf6bfda37163cb4cfe75550572338e2643a6ba6164bf11c8a008f' = 'v0.2.0'
+}
 $NodeVersion = 'v24.20.0'
 $NodeUrl = "https://nodejs.org/dist/$NodeVersion/node-$NodeVersion-win-x64.zip"
 $NodeSums = "https://nodejs.org/dist/$NodeVersion/SHASUMS256.txt"
@@ -53,6 +66,17 @@ function Get-Vicerpf {
   return (Get-ChildItem $dir -Recurse -Filter vicerpf.exe | Select-Object -First 1).FullName
 }
 
+# vicerpf-modloader, its official release, checked against the pinned SHA-256.
+function Get-Loader {
+  $dir = Join-Path $App "tools\vicerpf-modloader-$LoaderVersion"
+  $dll = Join-Path $dir 'vicerpf_mods.dll'
+  if ((Test-Path $dll) -and (Get-FileHash $dll -Algorithm SHA256).Hash.ToLower() -eq $LoaderSha256) { return $dll }
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  Get-Download $LoaderUrl $dll
+  if ((Get-FileHash $dll -Algorithm SHA256).Hash.ToLower() -ne $LoaderSha256) { Remove-Item $dll; Stop-Install 'the mod loader download does not match its published SHA-256.' }
+  return $dll
+}
+
 function Get-Node {
   $onPath = Get-Command node -ErrorAction SilentlyContinue
   if ($onPath) {
@@ -72,11 +96,12 @@ function Get-Node {
   return (Get-ChildItem $dir -Recurse -Filter node.exe | Select-Object -First 1).FullName
 }
 
-# Runs vicerpf with an empty name list: entries are found by their names' hashes, so the slow name scan isn't needed.
+# Runs vicerpf with a name list of just the four names this mod needs (the two small archives and the files in
+# them), so vicerpf's slow scan of the whole game for names isn't needed.
 function Invoke-Vicerpf {
   param([string]$Exe, [string[]]$Arguments)
-  $names = Join-Path $App 'empty-names.txt'
-  if (-not (Test-Path $names)) { New-Item -ItemType File -Force $names | Out-Null }
+  $names = Join-Path $App 'twocar-names.txt'
+  Set-Content -Path $names -Value @('data/itemdatabase/catalog_sp', 'levels/americas/script_data', 'catalog_sp', 'realestate_data') -Encoding ascii
   $env:VICERPF_NAMES = $names
   & $Exe @Arguments
   if ($LASTEXITCODE -ne 0) { Stop-Install ("vicerpf " + ($Arguments -join ' ') + " failed (exit $LASTEXITCODE).") }

@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.0.1.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.0.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -47,7 +47,7 @@ Story garages that are already two-car, houses, the small store-and-bolt garage 
 ## What you need
 
 - GTA VI 1.0.2.1 running under a PC layer, and the game closed while you install.
-- About **21 GB free** on the drive of your mods folder (see "Why 20 GB?").
+- About **10 MB** per launcher. (1.0.x needed a 20 GB archive copy; 1.1.0 removes it.)
 - Windows 10 or 11 and an internet connection for the first install.
 
 ## Install
@@ -59,20 +59,22 @@ Story garages that are already two-car, houses, the small store-and-bolt garage 
    larp-more-better, VIctory, darner), and where your saves get backed up. Most people just press Enter. Only if one
    of your launchers keeps its mods or saves somewhere custom (a launch script that sets `LARP_DATA_DIR` or
    `LARP_MODS_DIR`, or a portable install), paste that folder when it asks.
-5. Type **Y**. Building and installing takes a few minutes, most of it writing the 20 GB archive copy.
+5. Type **Y**. It takes a minute or two.
 6. Start the game through your launcher as usual.
 
 What the installer does, in order:
 
 1. Finds the game folder (the one with `game_scarlett_master.exe`), your launchers' mods folders and your saves.
 2. Downloads its tools into `%LOCALAPPDATA%\TwoCarGarages\tools`, each from its official release and checked:
-   [vicerpf](https://github.com/0x000NULL/vicerpf) v0.4.0 (SHA-256 pinned) and, if you don't have Node.js 18 or
+   [vicerpf](https://github.com/0x000NULL/vicerpf) v0.5.0 and the mod loader
+   [vicerpf-modloader](https://github.com/0x000NULL/vicerpf-modloader) v0.2.1 (both SHA-256 pinned) and, if you don't have Node.js 18 or
    newer, [Node.js](https://nodejs.org) v24.20.0 (checked against nodejs.org's SHASUMS256).
-3. Extracts the two data files from your game with vicerpf, applies the garage changes, and checks the result with
-   `vicerpf mod check`.
-4. Installs it with vicerpf's mod loader ([vicerpf-modloader](https://github.com/0x000NULL/vicerpf-modloader),
-   downloaded and checked by vicerpf) into each mods folder. Folders on the same drive share one copy (a hard link),
-   so it takes 20 GB once, not per launcher.
+3. Takes the two small archives that hold the garage data out of your game (`catalog_sp.rpf` and `script_data.rpf`
+   in the story pack), applies the garage changes, rebuilds just those two with vicerpf (about 9 MB) and checks that
+   they read back with exactly those changes.
+4. Puts them in each mods folder as loose files (`mods\loose\twocar-garages\story000\...`), which the mod loader
+   gives the game in place of its own. Nothing of the game is rebuilt. It adds the loader where there is none, updates
+   an older official one to 0.2.1, and removes 1.0.x's 20 GB archive copy (or its shared link) if it finds it.
 5. Copies each saves folder to `%LOCALAPPDATA%\TwoCarGarages\save-backups`, then upgrades the garages from the list
    that each save owns. For that it uses the save core of the
    [GTA VI save editor](https://github.com/0x000NULL/gta6-save-editor) (MIT), downloaded from its official page. In
@@ -84,10 +86,11 @@ Options for the command line (`scripts\install.ps1`): `-DryRun` (build and check
 
 ## Known issue: larp-more-better
 
-The mod installs into larp-more-better, but the current mod loader (vicerpf-modloader 0.1.x) doesn't hook there yet,
-so its garages stay one-car. A fix is waiting to be merged:
-[vicerpf-modloader#1](https://github.com/0x000NULL/vicerpf-modloader/pull/1). Once it's in a loader release, a new
-version of this mod will use it. larp / LarpCity, VODKA, VIctory and darner work now.
+The mod installs into larp-more-better, but the official mod loader (vicerpf-modloader, 0.2.1 included) doesn't hook
+there yet, so its garages stay one-car. A fix is waiting to be merged:
+[vicerpf-modloader#1](https://github.com/0x000NULL/vicerpf-modloader/pull/1) (tested with 1.1.0's loose files in
+larp-more-better). Once it's in a loader release, a new version of this mod will use it. larp / LarpCity, VODKA,
+VIctory and darner work now.
 
 ## Uninstall
 
@@ -100,10 +103,10 @@ it parked somewhere specific, drive it out before uninstalling.
 
 ## Questions
 
-**Why 20 GB?** The two data files sit inside the game's 20 GB story archive, and vicerpf's mod loader can only swap
-whole archives. So the mod writes one edited copy of that archive; your original stays untouched. Archive mods of
-other kinds cost whatever their archive weighs (from under 1 GB to 76 GB). A future version may patch the data in
-memory instead, which would drop this.
+**How big is it?** About 9 MB in each mods folder. Version 1.0.x wrote an edited copy of the game's 20 GB story
+archive, because the mod loader could only swap whole archives then; since vicerpf-modloader 0.2 it can read loose
+files, so 1.1.0 ships just the two small archives that hold the garage data. Installing 1.1.0 over 1.0.x removes the
+20 GB copy.
 
 **Do I need to re-run it after copying saves between launchers?** The garage upgrade lives in the save, so it travels
 with it. The mod itself has to be in each launcher's mods folder: run the installer again and add that launcher's
@@ -113,7 +116,8 @@ folder.
 straight away (not tested yet, since our test saves already owned them all).
 
 **Other mods?** Plugin mods (ViceHook, Kerosene, Homestead...) don't touch archives and are fine as far as we know.
-Other vicerpf mods are merged by vicerpf; if another mod changes the same two files, the later one wins.
+Other vicerpf mods keep working. If another mod also replaces `catalog_sp.rpf` or `script_data.rpf`, only one of
+them can win (for loose files, the mod whose folder name comes first).
 
 **Something went wrong with a save?** Copy the folder from `%LOCALAPPDATA%\TwoCarGarages\save-backups` back over your
 saves folder (game closed).
@@ -123,8 +127,13 @@ saves folder (game closed).
 On VODKA and larp (larp forks), GTA VI 1.0.2.1. Port Gellhorn Station Garage held two cars, kept them through a reload
 and a death, and the door opened for the second car. Uninstalling with two cars inside: the garage went back to one
 visible car, and the second car stayed registered. The other garages were spot-checked on larp the same way (the second
-car goes in, both fit, both come back after a reload). The installer was run on two launchers at once (one shared
-archive copy) and upgraded 8 save slots.
+car goes in, both fit, both come back after a reload).
+
+1.1.0's loose files: installed by the installer on VODKA with the official vicerpf-modloader 0.2.1, the game read both
+small archives from the loose folder, reached the world and closed normally, with no failed read. The same in
+larp-more-better with the loader fix from vicerpf-modloader#1 (Kerosene loaded beside it). The two archives the
+installer builds are byte for byte the ones 1.0.x's rebuilt 20 GB archive held. Upgrading a 1.0.x install (three
+launchers sharing one 20 GB copy) removed the copy and freed the space.
 
 ## How it works
 
@@ -142,7 +151,10 @@ For each of the 11 garages the mod:
 3. upgrades the garages you already own in your saves (the catalog only applies when a garage is first given to you):
    the one `garage_01` value of that garage becomes `garage_02`.
 
-The installer does all three from your own files. `data/garages.json` holds the garages and their recorded spots.
+The installer does all three from your own files. Both data files sit in small archives inside the 20 GB story
+archive (`catalog_sp.rpf` about 6 MB, `script_data.rpf` about 3.5 MB); the installer rebuilds just those two and
+vicerpf-modloader 0.2 serves them to the game as loose files under the story pack's mount (`story000`).
+`data/garages.json` holds the garages and their recorded spots.
 
 ## Contributing: more garages
 
@@ -154,6 +166,8 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.0:** no more 20 GB: the two small archives are installed as loose files (about 9 MB), which
+  vicerpf-modloader 0.2 serves in place of the game's. Installing over 1.0.x removes the 20 GB copy. vicerpf 0.5.0.
 - **1.0.1:** two launcher folders that are really one folder (a junction or link, for example a VIctory folder that
   points to darner's) are installed into once; 1.0.0 gave the second name its own 20 GB copy.
 - **1.0.0:** first release.

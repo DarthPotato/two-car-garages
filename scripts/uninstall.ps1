@@ -21,11 +21,16 @@ if (-not $Yes) {
 
 $vicerpf = $null
 # shared copies first: they point at a vicerpf-installed folder's archive
-foreach ($m in @($rec.Mods | Sort-Object { if ($_.Method -eq 'link') { 0 } else { 1 } })) {
+foreach ($m in @($rec.Mods | Sort-Object { if ($_.Method -eq 'vicerpf') { 1 } else { 0 } })) {
   Write-Step $m.Path
   if (-not (Test-Path $m.Path)) { Write-Warn 'folder is gone, nothing to do'; continue }
   $archive = Join-Path $m.Path $ArchiveRel
-  if ($m.Method -eq 'link') {
+  if ($m.Method -eq 'loose') {
+    $dst = Join-Path $m.Path $LooseRel
+    if (Test-Path $dst) { Remove-Item $dst -Recurse -Force; Write-Ok 'removed its loose files' }
+    $looseDir = Join-Path $m.Path 'loose'
+    if ((Test-Path $looseDir) -and -not (Get-ChildItem $looseDir -Force)) { Remove-Item $looseDir -Force }
+  } elseif ($m.Method -eq 'link') {
     if (Test-Path $archive) { Remove-Item $archive -Force; Write-Ok 'removed the shared copy' }
   } else {
     if (-not $vicerpf) { $vicerpf = Get-Vicerpf }
@@ -34,10 +39,11 @@ foreach ($m in @($rec.Mods | Sort-Object { if ($_.Method -eq 'link') { 0 } else 
   }
   $rpf = Join-Path $m.Path 'rpf'
   $left = if (Test-Path $rpf) { @(Get-ChildItem $rpf -Recurse -File | Where-Object { $_.Extension -ne '.txt' }) } else { @() }
-  if ($m.AddedLoader -and $left.Count -eq 0) {
+  $looseLeft = Test-Path (Join-Path $m.Path 'loose')          # other mods' loose files still need the loader
+  if ($m.AddedLoader -and $left.Count -eq 0 -and -not $looseLeft) {
     Remove-Item (Join-Path $m.Path 'vicerpf_mods.dll') -Force -ErrorAction SilentlyContinue
     if (Test-Path $rpf) { Remove-Item $rpf -Recurse -Force }
-    Write-Ok 'removed the mod loader the installer had added (no other archive mods there)'
+    Write-Ok 'removed the mod loader the installer had added (no other mods there use it)'
   }
 }
 Remove-Item $Record -Force
