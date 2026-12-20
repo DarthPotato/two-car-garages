@@ -112,6 +112,12 @@ files, so 1.1.0 ships just the two small archives that hold the garage data. Ins
 with it. The mod itself has to be in each launcher's mods folder: run the installer again and add that launcher's
 folder.
 
+**My game or my launcher is on another drive.** The installer looks for the game on every drive (a few folders
+deep, then it asks you to pick the folder), and for launchers on the system drive. If it misses one, run it from
+PowerShell in the unzipped folder and name them:
+`powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -GameDir D:\Games\GTA6 -ModsFolder C:\path\to\launcher\mods`
+(add `-SavesFolder <folder>` for saves it didn't find). Your saves are backed up first either way.
+
 **Garages I buy later?** Garages from the list that you buy after installing should come as two-car garages
 straight away (not tested yet, since our test saves already owned them all).
 
