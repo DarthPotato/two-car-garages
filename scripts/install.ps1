@@ -66,10 +66,6 @@ if (-not $NoAutoDetect) {
   # larp release packages (larp-more-better...) have larp-launcher.exe and load <its folder>\mods; larp itself (and
   # builds made from source) read %LOCALAPPDATA%\larp\mods, found above. Old larp.exe copies are not searched.
   foreach ($l in (Find-LayerExes 'larp-launcher.exe' 6)) { Add-Unique $mods (Join-Path $l.DirectoryName 'mods') 'larp release package (larp-more-better...)'; Add-Saves (Join-Path $l.DirectoryName 'data') 'larp release package (portable)' }
-  # A folder on another drive would need its own 20 GB copy: only when you add it yourself.
-  $home0 = Split-Path $env:LOCALAPPDATA -Qualifier
-  $other = @($mods | Where-Object { (Split-Path $_ -Qualifier) -ine $home0 })
-  foreach ($o in $other) { [void]$mods.Remove($o); Write-Warn "found $o, on another drive: not included (it would need its own 20 GB copy; add it below if you want it)" }
 }
 # (powershell -File passes "a,b" as one string: split lists here)
 foreach ($m in ($ModsFolder | ForEach-Object { $_ -split '[,;]' } | Where-Object { $_.Trim() })) { Add-Unique $mods $m.Trim() 'given with -ModsFolder' }

@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.1.0.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.1.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -112,9 +112,9 @@ files, so 1.1.0 ships just the two small archives that hold the garage data. Ins
 with it. The mod itself has to be in each launcher's mods folder: run the installer again and add that launcher's
 folder.
 
-**My game or my launcher is on another drive.** The installer looks for the game on every drive (a few folders
-deep, then it asks you to pick the folder), and for launchers on the system drive. If it misses one, run it from
-PowerShell in the unzipped folder and name them:
+**My game or my launcher is on another drive.** The installer looks for the game and for launchers on every drive (a
+few folders deep; for the game, it then asks you to pick the folder). If it misses one, paste the launcher's mods
+folder when it asks, or run it from PowerShell in the unzipped folder and name them:
 `powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -GameDir D:\Games\GTA6 -ModsFolder C:\path\to\launcher\mods`
 (add `-SavesFolder <folder>` for saves it didn't find). Your saves are backed up first either way.
 
@@ -172,6 +172,8 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.1:** the installer no longer skips launchers on another drive than Windows (it stopped with "no mods folder to
+  install into"). The mod itself is unchanged: if 1.1.0 installed for you, there is nothing to update.
 - **1.1.0:** no more 20 GB: the two small archives are installed as loose files (about 9 MB), which
   vicerpf-modloader 0.2 serves in place of the game's. Installing over 1.0.x removes the 20 GB copy. vicerpf 0.5.0.
 - **1.0.1:** two launcher folders that are really one folder (a junction or link, for example a VIctory folder that
