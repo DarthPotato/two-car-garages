@@ -22,9 +22,13 @@ if (-not $Yes) {
 
 $vicerpf = $null
 $missing = @()
+$byHand = $false
 # shared copies first: they point at a vicerpf-installed folder's archive
 foreach ($m in @($rec.Mods | Sort-Object { if ($_.Method -eq 'vicerpf') { 1 } else { 0 } })) {
   Write-Step $m.Path
+  $hand = $m.ByHand -or (Split-Path $m.Path -Leaf) -ieq 'Copy into your mods folder'
+  if ($hand) { $byHand = $true }
+  if ($hand -and -not (Test-Path -LiteralPath $m.Path)) { Write-Note 'this folder is gone already'; continue }
   if (-not (Test-Path -LiteralPath $m.Path)) { Write-Warn 'this folder is not there now (an unplugged drive?), skipped'; $missing += $m; continue }
   $archive = Join-Path $m.Path $ArchiveRel
   if ($m.Method -eq 'loose') {
@@ -66,3 +70,4 @@ Write-Host ''
 if ($missing.Count) { Write-Warn 'Two-Car Garages is removed, except from the skipped folders. Your save backups are still in:' }
 else { Write-Host 'Two-Car Garages is removed. Your save backups are still in:' -ForegroundColor Green }
 Write-Host "   $(Join-Path $App 'save-backups')"
+if ($byHand) { Write-Warn "You copied the mod into a mods folder yourself. Take it out there too: delete loose\twocar-garages, and vicerpf_mods.dll if no other mod needs it." }

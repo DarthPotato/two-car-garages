@@ -4,7 +4,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ModName = 'twocar-garages'
-$ModVersion = '1.1.3'
+$ModVersion = '1.1.4'
 $App = Join-Path $env:LOCALAPPDATA 'TwoCarGarages'          # tools, the built mod, save backups, the install record
 $Record = Join-Path $App 'installed.json'
 $ArchiveRel = 'rpf\pack\story000\story000.rpf'              # 1.0.x: the rebuilt 20 GB archive, under a mods folder
@@ -43,6 +43,9 @@ $NodeUrl = "https://nodejs.org/dist/$NodeVersion/node-$NodeVersion-win-x64.zip"
 $NodeSums = "https://nodejs.org/dist/$NodeVersion/SHASUMS256.txt"
 $EditorUrl = 'https://projects.ethanaldrich.net/gta6-save-editor/editor.html'
 
+# Windows PowerShell's own Join-Path stops with an error for a drive that isn't there (an unplugged one, a changed letter).
+function Join-Path([string]$Path, [string]$ChildPath) { [IO.Path]::Combine($Path, $ChildPath) }
+
 function Write-Step($t) { Write-Host ''; Write-Host "== $t" -ForegroundColor Cyan }
 function Write-Ok($t) { Write-Host "   $t" -ForegroundColor Green }
 function Write-Note($t) { Write-Host "   $t" }
@@ -59,7 +62,7 @@ function Stop-Install($t) {
 # stops if a program has one of them in use under another name: larp and its forks keep crashes.log, beside the saves
 # folder, open while the game runs.
 function Assert-GameClosed([string[]]$SavesFolders = @()) {
-  $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(victory|foxhound|darner|larp|larpcity|vodka|oceandrive|game_scarlett_master)$|^larp-' }
+  $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(foxhound|darner|larp|larpcity|vodka|oceandrive|game_scarlett_master|kovak|minixs|justcity|leila|kestrel-next|darlinglucia|palmline|tequila|yotikz)$|^(larp-|victory|revictory|clancy)' }
   if ($running) { Stop-Install ("Close the game and its launcher first (running: " + (($running | ForEach-Object ProcessName | Select-Object -Unique) -join ', ') + ').') }
   foreach ($s in $SavesFolders) {
     if (-not $s -or -not (Test-Path -LiteralPath $s)) { continue }          # e.g. on an unplugged drive
@@ -117,6 +120,12 @@ function Expand-Zip($zip, $dir, $Only) {
   } finally { $z.Dispose() }
 }
 
+# A tool that was just unpacked: a virus scanner may have taken it.
+function Assert-Tool($exe, $name, $dir) {
+  if (-not $exe -or -not [IO.File]::Exists($exe)) { Stop-Install "$name was downloaded but is gone again: a virus scanner probably removed it. Allow this folder in your virus scanner, then run this again: $dir" }
+  return $exe
+}
+
 function Get-Vicerpf {
   $dir = Join-Path $App "tools\vicerpf-$VicerpfVersion"
   $exe = Get-ChildItem -LiteralPath $dir -Recurse -Filter vicerpf.exe -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -125,8 +134,8 @@ function Get-Vicerpf {
   $zip = Join-Path $dir 'vicerpf.zip'
   Get-Download $VicerpfUrl $zip
   if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower() -ne $VicerpfSha256) { Remove-Item -LiteralPath $zip; Stop-Install 'the vicerpf download does not match its published SHA-256.' }
-  Expand-Zip $zip $dir; Remove-Item -LiteralPath $zip
-  return (Get-ChildItem -LiteralPath $dir -Recurse -Filter vicerpf.exe | Select-Object -First 1).FullName
+  try { Expand-Zip $zip $dir; Remove-Item -LiteralPath $zip } catch { Stop-Install "vicerpf could not be unpacked ($($_.Exception.Message)). A virus scanner may be blocking it. Allow this folder in your virus scanner, then run this again: $dir" }
+  return Assert-Tool (Get-ChildItem -LiteralPath $dir -Recurse -Filter vicerpf.exe | Select-Object -First 1).FullName 'vicerpf.exe' $dir
 }
 
 # vicerpf-modloader, its official release, checked against the pinned SHA-256.
@@ -156,7 +165,7 @@ function Get-Node {
   $want = (Select-String -LiteralPath $sums -Pattern ("node-$NodeVersion-win-x64.zip") -SimpleMatch | Select-Object -First 1).Line.Split(' ')[0]
   if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower() -ne $want) { Remove-Item -LiteralPath $zip; Stop-Install 'the Node.js download does not match its published SHA-256.' }
   Expand-Zip $zip $dir 'node.exe'; Remove-Item -LiteralPath $zip, $sums
-  return (Get-ChildItem -LiteralPath $dir -Recurse -Filter node.exe | Select-Object -First 1).FullName
+  return Assert-Tool (Get-ChildItem -LiteralPath $dir -Recurse -Filter node.exe | Select-Object -First 1).FullName 'node.exe' $dir
 }
 
 # Runs vicerpf with a name list of just the four names this mod needs (the two small archives and the files in
@@ -170,13 +179,16 @@ function Invoke-Vicerpf {
   if ($LASTEXITCODE -ne 0) { Stop-Install ("vicerpf " + ($Arguments -join ' ') + " failed (exit $LASTEXITCODE).") }
 }
 
+# The game's folder has the program and the story pack; a leftover folder may have only the program.
+function Test-GameDir($g) { [bool]($g -and [IO.File]::Exists((Join-Path $g 'game_scarlett_master.exe')) -and [IO.File]::Exists((Join-Path $g 'pack\story000\story000.rpf'))) }
 function Find-GameDir([string]$given) {
   if ($given) { return $given }
   $cfg = Join-Path $App 'config.json'
-  if (Test-Path -LiteralPath $cfg) { $g = (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).GameDir; if ($g -and (Test-Path -LiteralPath (Join-Path $g 'game_scarlett_master.exe'))) { return $g } }
+  if (Test-Path -LiteralPath $cfg) { $g = (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).GameDir; if (Test-GameDir $g) { return $g } }
   Write-Note 'looking for the game folder (game_scarlett_master.exe) on your drives...'
-  $hit = Find-Programs | Where-Object { $_.Name -ieq 'game_scarlett_master.exe' } | Select-Object -First 1
-  if ($hit) { return $hit.Folder }
+  $hits = @(Find-Programs | Where-Object { $_.Name -ieq 'game_scarlett_master.exe' } | ForEach-Object Folder)
+  foreach ($g in $hits) { if (Test-GameDir $g) { return $g } }
+  foreach ($g in $hits) { Write-Warn "$g has game_scarlett_master.exe but no pack\story000\story000.rpf, so it is not a whole game." }
   try {
     Add-Type -AssemblyName System.Windows.Forms
     $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -192,10 +204,32 @@ function Find-GameDir([string]$given) {
 # and VODKA-Setup.exe installs there, so it is looked at by itself. Folders that link elsewhere are skipped (OneDrive's are not links).
 # The whole PC is looked at once: the game and the launchers together.
 $LauncherExes = @('vodka.exe', 'larp-launcher.exe', 'larp.exe')
+# Other launchers: used only where a mods folder is there already. The mod hasn't been tried in any of these.
+$OtherExes = @{
+  'kovak.exe' = 'Kovak'; 'MiniXS.exe' = 'MiniXS'; 'larp-nerr.exe' = "Nerr's larp"; 'ReVictory-RDNA3.exe' = 'ReVictory-RDNA3'
+  'victory-amd.exe' = "Bogdy's VIctory"; 'victory-nvidia.exe' = "Bogdy's VIctory"; 'victory-intel.exe' = "Bogdy's VIctory"
+  'JustCity.exe' = 'JustCity'; 'leila.exe' = 'Leila'; 'kestrel-next.exe' = 'kestrel-next'; 'DarlingLucia.exe' = 'DarlingLucia'
+  'palmline.exe' = 'Palmline'; 'tequila.exe' = 'TEQUILA'; 'Yotikz.exe' = 'yotikz'; 'Clancy Launcher.exe' = 'clancy-larp'
+}
 $script:Programs = $null
 function Find-Programs {
-  if ($null -eq $script:Programs) { $script:Programs = @(Search-Programs (@('game_scarlett_master.exe') + $LauncherExes) 6) }
+  if ($null -eq $script:Programs) { $script:Programs = @(Search-Programs (@('game_scarlett_master.exe') + $LauncherExes + @($OtherExes.Keys)) 6) }
   $script:Programs
+}
+# Where AmericasLauncher and VILauncher put the launchers they build or install: deeper in AppData than the search goes, or
+# in a folder that their settings name.
+function Get-BuilderFolders {
+  $l = $env:LOCALAPPDATA; if (-not $l) { return }
+  foreach ($p in 'AmericasLauncher\sources', 'VILauncher\target', 'Mandyhub\target', 'VI Launcher\target', 'VIctoryBogdy\launcher\versions') { Join-Path $l $p }
+  $settings = @(, @((Join-Path $l 'AmericasLauncher\config.json'), 'VodkaInstallDir', 'CustomRunnersDir'))
+  if ($env:APPDATA) { $settings += , @((Join-Path $env:APPDATA 'VILauncher\settings.json'), 'install_dir') }
+  foreach ($s in $settings) {
+    try {
+      if (-not [IO.File]::Exists($s[0])) { continue }
+      $j = [IO.File]::ReadAllText($s[0]) | ConvertFrom-Json
+      foreach ($k in $s[1..9]) { if ($k -and $j.$k -is [string] -and $j.$k -match '^[A-Za-z]:[\\/]..') { $j.$k } }
+    } catch { }
+  }
 }
 function Search-Programs([string[]]$names, [int]$depth) {
   $skip = @('windows', 'programdata', '$recycle.bin', 'system volume information', 'appdata', 'node_modules', '.git', 'winsxs', 'windowsapps')
@@ -203,6 +237,7 @@ function Search-Programs([string[]]$names, [int]$depth) {
   foreach ($d in (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null -and $_.Root -match '^[A-Z]:\\$' })) { $todo.Enqueue(@($d.Root, $depth)) }
   $todo.Enqueue(@($env:USERPROFILE, $depth))
   foreach ($a in @($env:LOCALAPPDATA, $env:APPDATA)) { if ($a) { $todo.Enqueue(@($a, 3)) } }
+  foreach ($a in @(Get-BuilderFolders)) { if ([IO.Directory]::Exists($a)) { $todo.Enqueue(@($a, 5)) } }
   while ($todo.Count) {
     $dir, $left = $todo.Dequeue()
     if (-not $dir) { continue }

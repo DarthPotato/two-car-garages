@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.1.3.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.4.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -61,7 +61,7 @@ Story garages that are already two-car, houses, the small store-and-bolt garage 
 2. Close the game and its launcher (the installer also checks, but can't recognise every launcher).
 3. Unzip this folder anywhere and double-click **Install Two-Car Garages.bat**.
 4. It shows the mods folders and saves folders it found, each labelled with its launcher (larp / LarpCity, VODKA,
-   larp-more-better, larp-amd builds, VIctory, darner), and where your saves get backed up. Most people just press Enter.
+   larp-more-better, larp-amd builds, VIctory, darner, and others, see below), and where your saves get backed up. Most people just press Enter.
    If a launcher is missing, or keeps its mods or saves somewhere custom (a launch script that sets `LARP_DATA_DIR` or
    `LARP_MODS_DIR`), drag that folder into the window.
 5. Type **Y**. It takes a minute or two.
@@ -111,6 +111,9 @@ Your saves aren't changed. A garage that holds two cars will show only one witho
 **not lost**: it stays registered, and when you take it out it becomes your personal car like any other. If you want
 it parked somewhere specific, drive it out before uninstalling.
 
+If you copied the mod into a mods folder by hand, take it out there by hand too: delete `loose\twocar-garages`, and `vicerpf_mods.dll` if no
+other mod needs it.
+
 ## Questions
 
 **How big is it?** About 9 MB in each mods folder. Version 1.0.x wrote an edited copy of the game's 20 GB story
@@ -130,6 +133,11 @@ one, drop the launcher's folder on the installer, or run it from PowerShell in t
 
 **VODKA on a drive G:?** VODKA can't load loose files from a real drive with the letter G: (says the mod loader's 0.2.6 release
 page), so keep its mods folder on another drive. The installer warns you.
+
+**Other launchers.** The installer also looks for ReVIctory, Kovak, MiniXS, Vodka-RDNA, Bogdy's VIctory, Nerr's larp, JustCity, Leila, ReVive,
+kestrel-next, DarlingLucia, Palmline, TEQUILA, yotikz, clancy-larp, and what AmericasLauncher and VILauncher build. The mod hasn't been tried in the game on these.
+Apart from ReVIctory it uses them only if they have a mods folder already. ReVIctory loads mods only with `VICTORY_MODS=1` (Launch
+Overrides), Nerr's larp only with "Load local DLL and ASI mods" on. Mandy (Leonida) and Kelvaroq can't load this mod.
 
 **The mod loader is switched off?** VODKA's launcher can switch mods off, and a new mod profile there starts with everything off.
 Switch `vicerpf_mods.dll` on in it.
@@ -158,6 +166,9 @@ small archives from the loose folder, reached the world and closed normally, wit
 larp-more-better with the loader fix from vicerpf-modloader#1 (Kerosene loaded beside it). The two archives the
 installer builds are byte for byte the ones 1.0.x's rebuilt 20 GB archive held. Upgrading a 1.0.x install (three
 launchers sharing one 20 GB copy) removed the copy and freed the space.
+
+1.1.4: the other launchers, linked and write-protected mods folders, a game on a drive that is gone, dropped folders with special characters
+and uninstalling after a copy by hand, in the same kind of stand-in folders.
 
 1.1.3: installing by itself, by drag and drop and by hand, switched-off, unknown and locked mod loaders, and uninstalling, run in stand-in launcher folders with
 made-up saves; not run in the game again, since the mod itself is the same.
@@ -197,6 +208,13 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.4:** the installer again. If your garages work, there is nothing to update.
+  - It finds more launchers (see "Other launchers"). Not tried in the game on those yet.
+  - It works again after the game's drive got another letter. Before, it stopped with an error each time.
+  - Dropping a folder with `&`, `,` or `( )` in its path works.
+  - A mods folder it can't write to no longer stops the rest of the install, and a leftover, incomplete game folder no longer gets in the way.
+  - larp-more-better with a linked mods folder gets the loader that works there.
+  - It says so when a virus scanner took one of its tools, and what to delete if you copied the mod by hand.
 - **1.1.3:** the installer finds more launchers. The mod itself is unchanged: if your garages work, there is nothing to update.
   - It finds VODKA where its setup program puts it (in the hidden AppData folder), and the saves VODKA keeps there. Before,
     garages you already owned could stay one-car on VODKA.
