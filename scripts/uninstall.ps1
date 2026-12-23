@@ -46,8 +46,11 @@ foreach ($m in @($rec.Mods | Sort-Object { if ($_.Method -eq 'vicerpf') { 1 } el
   if (($m.AddedLoader -or (Test-Path -LiteralPath $kept)) -and $left.Count -eq 0 -and -not $looseLeft) {
     $dll = Join-Path $m.Path 'vicerpf_mods.dll'
     $h = if (Test-Path -LiteralPath $dll) { (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLower() } else { '' }
+    if ($h -and (Test-Path -LiteralPath $kept) -and (Get-FileHash -LiteralPath $kept -Algorithm SHA256).Hash.ToLower() -eq $h) {   # it was never replaced
+      Remove-Item -LiteralPath $kept -Force; Write-Ok 'the mod loader that was there before is still in place'; continue
+    }
     if (-not $h -and (Test-Path -LiteralPath $kept)) { [IO.File]::Move($kept, $dll); Write-Ok 'put back the mod loader that was there before' }
-    elseif ($h -and $h -eq (Get-RecordedLoader $m $rec.Version)) {        # still the one the installer put there
+    elseif ($h -and $h -eq (Get-RecordedLoader $m)) {        # still the one the installer put there
       Remove-Item -LiteralPath $dll -Force
       if (Test-Path -LiteralPath $kept) { [IO.File]::Move($kept, $dll); Write-Ok 'put back the mod loader that was there before'; continue }
       if (Test-Path -LiteralPath $rpf) { Remove-Item -LiteralPath $rpf -Recurse -Force }

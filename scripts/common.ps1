@@ -4,7 +4,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ModName = 'twocar-garages'
-$ModVersion = '1.1.2'
+$ModVersion = '1.1.3'
 $App = Join-Path $env:LOCALAPPDATA 'TwoCarGarages'          # tools, the built mod, save backups, the install record
 $Record = Join-Path $App 'installed.json'
 $ArchiveRel = 'rpf\pack\story000\story000.rpf'              # 1.0.x: the rebuilt 20 GB archive, under a mods folder
@@ -32,6 +32,7 @@ $NewerLoaders = @{
   '525e9577c5acf8c3c684839bbc1cc7c98d0941414545eeddd3ce821baecc4062' = 'v0.2.3'
   'e4d6ed852ab97eef9cec891f29a19dd342445b5a404b7e5f0015e3ff0d7bd7c5' = 'v0.2.4'
   '345c13d16087f68435574a35525fad9b110b6db51bbcfe0513bc300c277df789' = 'v0.2.5'
+  '39d4168ec53962440be1646e64f3c86f225d43780ff1a9c368ae4d6e8a11580a' = 'v0.2.6'
 }
 # larp-more-better: the same loader 0.2.1 with the fix it needs there (vicerpf-modloader pull request 1), in this package.
 $LmbLoader = Join-Path (Split-Path $PSScriptRoot) 'loader\vicerpf_mods.dll'
@@ -77,10 +78,11 @@ function Enter-Lock {
   if (-not $mine) { Stop-Install 'the installer or uninstaller is already running in another window.' }
 }
 
-# The loader an earlier version of this installer put in place, for records that don't say (before 1.1.2). Unknown for 1.0.x.
-function Get-RecordedLoader($entry, $version) {
+# The loader an earlier version of this installer put in place. Records that don't say are from 1.1.0 or 1.1.1, which had one
+# loader (1.1.2 may have written them again under its own version). Unknown for 1.0.x.
+function Get-RecordedLoader($entry) {
   if ($entry.Loader) { return $entry.Loader }
-  if ($entry.Method -eq 'loose' -and @('1.1.0', '1.1.1') -contains $version) { return '342c9e718b0dc9620e2ac4603783f467f84d5818d8e1c18af46782f7485c58bb' }
+  if ($entry.Method -eq 'loose') { return '342c9e718b0dc9620e2ac4603783f467f84d5818d8e1c18af46782f7485c58bb' }
   return ''
 }
 
@@ -173,26 +175,50 @@ function Find-GameDir([string]$given) {
   $cfg = Join-Path $App 'config.json'
   if (Test-Path -LiteralPath $cfg) { $g = (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).GameDir; if ($g -and (Test-Path -LiteralPath (Join-Path $g 'game_scarlett_master.exe'))) { return $g } }
   Write-Note 'looking for the game folder (game_scarlett_master.exe) on your drives...'
-  foreach ($d in (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null -and $_.Root -match '^[A-Z]:\\$' })) {
-    $hit = Get-ChildItem -LiteralPath $d.Root -Filter game_scarlett_master.exe -Recurse -Depth 3 -ErrorAction SilentlyContinue |
-      Where-Object { $_.FullName -notmatch '\\(Windows|ProgramData|\$Recycle\.Bin)\\' } | Select-Object -First 1
-    if ($hit) { return $hit.DirectoryName }
-  }
-  Add-Type -AssemblyName System.Windows.Forms
-  $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-  $dlg.Description = 'Pick the GTA VI game folder (the one with game_scarlett_master.exe)'
-  if ($dlg.ShowDialog() -eq 'OK') { return $dlg.SelectedPath }
-  return $null
+  $hit = Find-Programs | Where-Object { $_.Name -ieq 'game_scarlett_master.exe' } | Select-Object -First 1
+  if ($hit) { return $hit.Folder }
+  try {
+    Add-Type -AssemblyName System.Windows.Forms
+    $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dlg.Description = 'Pick the GTA VI game folder (the one with game_scarlett_master.exe)'
+    if ($dlg.ShowDialog() -eq 'OK') { return $dlg.SelectedPath }
+  } catch { }   # no folder window on this PC
+  $p = (Read-Host 'Not found. Drag your game folder (the one with game_scarlett_master.exe) into this window and press Enter').Trim('"', "'", ' ')
+  if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { $p = Split-Path $p }
+  return $p
 }
 
-# vodka.exe / larp.exe copies: a game layer's own folder, not a build tool's.
-function Find-LayerExes([string]$name, [int]$depth = 5) {
-  $roots = @($env:USERPROFILE) + (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null -and $_.Root -match '^[A-Z]:\\$' } | ForEach-Object Root)
-  $found = foreach ($r in $roots) {
-    Get-ChildItem -LiteralPath $r -Filter $name -Recurse -Depth $depth -ErrorAction SilentlyContinue |
-      Where-Object { $_.FullName -notmatch '\\(deps|build|incremental|examples|Windows|ProgramData|\$Recycle\.Bin)\\' }
+# The folders that hold one of these programs, on every drive: a launcher's own folder, not a build tool's. AppData is hidden,
+# and VODKA-Setup.exe installs there, so it is looked at by itself. Folders that link elsewhere are skipped (OneDrive's are not links).
+# The whole PC is looked at once: the game and the launchers together.
+$LauncherExes = @('vodka.exe', 'larp-launcher.exe', 'larp.exe')
+$script:Programs = $null
+function Find-Programs {
+  if ($null -eq $script:Programs) { $script:Programs = @(Search-Programs (@('game_scarlett_master.exe') + $LauncherExes) 6) }
+  $script:Programs
+}
+function Search-Programs([string[]]$names, [int]$depth) {
+  $skip = @('windows', 'programdata', '$recycle.bin', 'system volume information', 'appdata', 'node_modules', '.git', 'winsxs', 'windowsapps')
+  $todo = New-Object System.Collections.Queue; $seen = @{}
+  foreach ($d in (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null -and $_.Root -match '^[A-Z]:\\$' })) { $todo.Enqueue(@($d.Root, $depth)) }
+  $todo.Enqueue(@($env:USERPROFILE, $depth))
+  foreach ($a in @($env:LOCALAPPDATA, $env:APPDATA)) { if ($a) { $todo.Enqueue(@($a, 3)) } }
+  while ($todo.Count) {
+    $dir, $left = $todo.Dequeue()
+    if (-not $dir) { continue }
+    $key = $dir.TrimEnd('\').ToLower()
+    if ($seen.ContainsKey($key) -and $seen[$key] -ge $left) { continue }
+    $again = $seen.ContainsKey($key); $seen[$key] = $left
+    if (-not $again) { foreach ($n in $names) { if ([IO.File]::Exists([IO.Path]::Combine($dir, $n))) { [pscustomobject]@{ Name = $n; Folder = $dir.TrimEnd('\') } } } }
+    if ($left -le 0) { continue }
+    try { $subs = (New-Object IO.DirectoryInfo $dir).GetDirectories() } catch { continue }
+    foreach ($s in $subs) {
+      if ($skip -contains $s.Name) { continue }
+      if ($s.FullName -match '\\(target|release|debug)\\([^\\]+\\)*(deps|build|incremental|examples)$') { continue }      # Rust's build folders
+      if (($s.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Get-Item -LiteralPath $s.FullName -Force -ErrorAction SilentlyContinue).LinkType) { continue }
+      $todo.Enqueue(@($s.FullName, ($left - 1)))
+    }
   }
-  $found | Sort-Object FullName -Unique
 }
 
 # The folder a path really is, following junctions and symbolic links on the way (two names for one folder,

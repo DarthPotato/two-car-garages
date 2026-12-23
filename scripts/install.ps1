@@ -1,10 +1,12 @@
 # Two-Car Garages installer. Run "Install Two-Car Garages.bat", or:
 #   powershell -ExecutionPolicy Bypass -File install.ps1 [-GameDir <folder>] [-ModsFolder <folder>,...]
-#     [-SavesFolder <folder>,...] [-NoAutoDetect] [-SkipSaves] [-DryRun] [-Yes]
+#     [-SavesFolder <folder>,...] [-Folder <launcher folder>] [-Manual] [-NoAutoDetect] [-SkipSaves] [-DryRun] [-Yes]
 param(
   [string]$GameDir,
   [string[]]$ModsFolder = @(),
   [string[]]$SavesFolder = @(),
+  [string]$Folder,
+  [switch]$Manual,
   [switch]$NoAutoDetect,
   [switch]$SkipSaves,
   [switch]$DryRun,
@@ -47,9 +49,50 @@ function Add-Saves($p, $label) {
     if ((Test-Path -LiteralPath $c) -and (Split-Path $c -Leaf) -ieq 'saves') { Add-Unique $saves $c $label; return }
   }
 }
+# VODKA's launcher keeps its folders in launcher-config.json, beside itself or in %APPDATA%. Not there or not readable: nothing.
+function Add-VodkaConfig($dir) {
+  $f = Join-Path $dir 'launcher-config.json'
+  if (-not (Test-Path -LiteralPath $f)) { return }
+  try {
+    $p = (Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json).paths
+    if ($p.modsDir -and (Test-Path -LiteralPath $p.modsDir -PathType Container)) { Add-Unique $mods $p.modsDir 'VODKA (extra mods folder in its launcher)' }
+    if ($p.dataDir) { Add-Saves $p.dataDir 'VODKA (saves folder in its launcher)' }
+  } catch { Write-Warn "could not read $f, so VODKA's own folder settings are not used." }
+}
 $victoryHome = if ($env:VICTORY_HOME) { $env:VICTORY_HOME } else { Join-Path $env:LOCALAPPDATA 'victory' }
 $darnerHome = if ($env:DARNER_HOME) { $env:DARNER_HOME } else { Join-Path $env:LOCALAPPDATA 'darner' }
 $larpHome = Join-Path $env:LOCALAPPDATA 'larp'
+$byHand = Join-Path $Root 'Copy into your mods folder'   # for a launcher the installer can't handle: everything goes here
+
+# A launcher's folder: VODKA, or a larp package (larp-more-better, the larp-amd builds...), whose game may be in its bin folder.
+function Add-Launcher($dir, $name) {
+  $top = if ($name -ieq 'larp.exe' -and (Split-Path $dir -Leaf) -ieq 'bin') { Split-Path $dir } else { $dir }
+  if ($name -ieq 'vodka.exe') { Add-Unique $mods (Join-Path $top 'mods') 'VODKA'; Add-Saves (Join-Path $top 'data') 'VODKA (portable)'; Add-VodkaConfig $top }
+  elseif ($name -ieq 'larp-launcher.exe') { Add-Unique $mods (Join-Path $top 'mods') 'larp release package (larp-more-better...)'; Add-Saves (Join-Path $top 'data') 'larp release package (portable)' }
+  else {   # larp and builds of it read %LOCALAPPDATA%\larp\mods; a package can have its own mods folder too
+    Add-Unique $mods (Join-Path $larpHome 'mods') 'larp / LarpCity and larp builds made from source'
+    if (Test-Path -LiteralPath (Join-Path $top 'mods')) { Add-Unique $mods (Join-Path $top 'mods') 'larp package' }
+    Add-Saves (Join-Path $top 'data') 'larp package (portable)'
+  }
+}
+# A folder (or a program, or a shortcut to one) the player gave: a mods folder, a launcher's folder or a saves folder.
+function Add-Given($p, $label) {
+  if (Test-Path -LiteralPath $p -PathType Leaf) {
+    if ($p -like '*.lnk') { try { $p = (New-Object -ComObject WScript.Shell).CreateShortcut($p).TargetPath } catch { } }
+    if (-not $p) { return }
+    if (-not (Test-Path -LiteralPath $p -PathType Container)) { $p = Split-Path $p }
+  }
+  if (-not $p -or -not (Test-Path -LiteralPath $p)) { return }
+  $p = [IO.Path]::GetFullPath($p)
+  if ((Split-Path $p -Leaf) -ieq 'mods') { Add-Unique $mods $p $label; return }
+  foreach ($d in @($p, (Join-Path $p 'bin'))) {
+    foreach ($n in @('vodka.exe', 'larp-launcher.exe', 'larp.exe')) { if (Test-Path -LiteralPath (Join-Path $d $n)) { Add-Launcher $d $n; $isLauncher = $true } }
+  }
+  if ((Split-Path $p -Leaf) -ieq 'bin' -and (Test-Path -LiteralPath (Join-Path (Split-Path $p) 'larp-launcher.exe'))) { Add-Launcher (Split-Path $p) 'larp-launcher.exe'; $isLauncher = $true }
+  if ($isLauncher) { return }
+  if (Test-Path -LiteralPath (Join-Path $p 'mods') -PathType Container) { Add-Unique $mods (Join-Path $p 'mods') $label; Add-Saves (Join-Path $p 'data') $label; return }
+  Add-Saves $p $label
+}
 if (-not $NoAutoDetect) {
   if (Test-Path -LiteralPath $larpHome) {
     Add-Unique $mods (Join-Path $larpHome 'mods') 'larp / LarpCity and larp builds made from source'
@@ -61,13 +104,23 @@ if (-not $NoAutoDetect) {
   if ($env:LARP_DATA_DIR) { Add-Saves $env:LARP_DATA_DIR 'LARP_DATA_DIR' }
   Write-Note 'larp / LarpCity, VIctory and darner use fixed folders (found). Now looking for VODKA and larp release'
   Write-Note 'packages like larp-more-better, which keep their mods beside themselves; this can take a minute...'
-  foreach ($v in (Find-LayerExes 'vodka.exe' 5)) { Add-Unique $mods (Join-Path $v.DirectoryName 'mods') 'VODKA'; Add-Saves (Join-Path $v.DirectoryName 'data') 'VODKA (portable)' }
-  # larp release packages (larp-more-better...) have larp-launcher.exe and load <its folder>\mods; larp itself (and
-  # builds made from source) read %LOCALAPPDATA%\larp\mods, found above. Old larp.exe copies are not searched.
-  foreach ($l in (Find-LayerExes 'larp-launcher.exe' 6)) { Add-Unique $mods (Join-Path $l.DirectoryName 'mods') 'larp release package (larp-more-better...)'; Add-Saves (Join-Path $l.DirectoryName 'data') 'larp release package (portable)' }
+  # larp packages (larp-more-better...) have larp-launcher.exe and load <its folder>\mods.
+  $found = @(Find-Programs | Where-Object { $LauncherExes -contains $_.Name })
+  foreach ($f in $found) { if ($f.Name -ne 'larp.exe' -or -not ($found | Where-Object { $_.Name -eq 'larp-launcher.exe' -and ($_.Folder -ieq $f.Folder -or $_.Folder -ieq (Split-Path $f.Folder)) })) { Add-Launcher $f.Folder $f.Name } }
+  if ($env:APPDATA) {
+    $vodkaHome = Join-Path $env:APPDATA 'app.skuza.vodka'
+    Add-VodkaConfig $vodkaHome
+    Add-Saves (Join-Path $vodkaHome 'data') 'VODKA'
+  }
+  Add-Saves (Join-Path $game 'data') 'beside the game (VODKA)'
 }
 # (powershell -File passes "a,b" as one string: split lists here)
 foreach ($m in ($ModsFolder | ForEach-Object { $_ -split '[,;]' } | Where-Object { $_.Trim() })) { Add-Unique $mods $m.Trim() 'given with -ModsFolder' }
+if ($Folder) {
+  $n = $mods.Count; $k = $saves.Count; Add-Given $Folder.Trim('"', ' ') 'the folder you dropped'
+  if ($mods.Count -eq $n -and $saves.Count -eq $k) { Write-Note "the folder you dropped adds nothing: it was found already (see the list), or it isn't a launcher's folder." }
+}
+if ($Manual) { Add-Unique $mods $byHand 'for you to copy by hand' }
 foreach ($s in ($SavesFolder | ForEach-Object { $_ -split '[,;]' } | Where-Object { $_.Trim() })) { Add-Saves $s.Trim() 'given with -SavesFolder' }
 
 function Show-Plan {
@@ -80,31 +133,29 @@ function Show-Plan {
 Show-Plan
 if (-not $Yes) {
   Write-Host ''
-  Write-Host 'Most people just press Enter here.' -ForegroundColor Cyan
-  Write-Host 'Only if a launcher of yours keeps its mods or saves somewhere custom (a launch script setting'
-  Write-Host 'LARP_DATA_DIR or LARP_MODS_DIR, a portable install) and it is missing above: paste that folder.'
+  if ($mods.Count) { Write-Host 'Is your launcher in the list? Then just press Enter.' -ForegroundColor Cyan }
+  else { Write-Host 'Your launcher was not found.' -ForegroundColor Cyan }
+  Write-Host "Is it missing? Drag its folder (the one with vodka.exe, larp.exe...) from Explorer into this window and press Enter."
+  Write-Host 'The same goes for a mods or saves folder you keep somewhere else.'
+  Write-Host 'Does that not work either? Type M: then you get a folder to copy into your mods folder yourself.'
   while ($true) {
-    $p = (Read-Host 'Paste a folder, or press Enter to continue').Trim('"', ' ')
-    if (-not $p) { break }
+    $p = (Read-Host 'Drag a folder here, or press Enter to continue').Trim('"', "'", ' ')
+    if (-not $p) { if ($mods.Count) { break }; if ((Read-Host 'There is no mods folder to install into yet. Stop here? (Y/N)') -match '^[Yy]') { Write-Host 'Cancelled: nothing was changed.'; exit 0 }; continue }
+    if ($p -ieq 'm') { Add-Unique $mods $byHand 'for you to copy by hand'; Write-Ok "it will be made in: $byHand"; continue }
     Write-Note 'checking it...'
     if (-not (Test-Path -LiteralPath $p)) { Write-Warn "no such folder: $p"; continue }
-    if ((Split-Path $p -Leaf) -ieq 'mods') {
-      $before = $mods.Count; Add-Unique $mods $p 'added by you'
-      if ($mods.Count -gt $before) { Write-Ok ('added as a MODS folder: ' + $mods[$mods.Count - 1]) } else { Write-Warn 'that mods folder is already in the list' }
-    } else {
-      $before = $saves.Count; Add-Saves $p 'added by you'
-      if ($saves.Count -gt $before) { Write-Ok ('added as a SAVES folder: ' + $saves[$saves.Count - 1]) }
-      else {
-        $already = @($saves | Where-Object { $_ -ieq [IO.Path]::GetFullPath((Join-Path $p '7952987A\saves')).TrimEnd('\') -or $_ -ieq [IO.Path]::GetFullPath($p).TrimEnd('\') })
-        if ($already) { Write-Warn 'that saves folder is already in the list' } else { Write-Warn 'not a mods folder, and no saves in it (expected ...\data or ...\saves)' }
-      }
-    }
+    if (Test-Path -LiteralPath (Join-Path $p 'game_scarlett_master.exe')) { Write-Warn "that is the game's folder. Your launcher's folder is needed: the one with vodka.exe, larp.exe or the like."; continue }
+    $n = $mods.Count; $k = $saves.Count
+    Add-Given $p 'added by you'
+    for ($x = $n; $x -lt $mods.Count; $x++) { Write-Ok ('added as a MODS folder: ' + $mods[$x]) }
+    for ($x = $k; $x -lt $saves.Count; $x++) { Write-Ok ('added as a SAVES folder: ' + $saves[$x]) }
+    if ($mods.Count -eq $n -and $saves.Count -eq $k) { Write-Warn "nothing new there: it is in the list already, or it isn't a launcher's, mods or saves folder." }
   }
   Write-Host ''
   Write-Host 'The final list (check the folders you added are in it):' -ForegroundColor Cyan
   Show-Plan
 }
-if ($mods.Count -eq 0) { Stop-Install 'no mods folder to install into. Run again with -ModsFolder <folder>.' }
+if ($mods.Count -eq 0) { Stop-Install "no launcher was found. Drop your launcher's folder (the one with vodka.exe, larp.exe or the like) onto Install Two-Car Garages.bat." }
 Write-Host ''
 Write-Note 'The mod adds about 10 MB to each mods folder: two small edited archives, which the mod loader gives the'
 Write-Note 'game as loose files. Nothing of the game is rebuilt. (Version 1.0.x wrote a 20 GB archive copy; it is removed.)'
@@ -184,7 +235,7 @@ function Remove-OldArchive($m, $prev) {
   }
 }
 $old = Read-Record
-$lmbLeft = $false
+$lmbLeft = $false; $lmbMaybe = $false; $loaderOff = @()
 $installed = New-Object System.Collections.ArrayList
 if (-not $DryRun) {
   Write-Step 'Installing'
@@ -198,25 +249,28 @@ if (-not $DryRun) {
     $known = @($saves) + @($old.Saves | Where-Object { $_ -and $saves -notcontains $_ })
     Save-Json @{ Version = $ModVersion; Game = $game; Date = (Get-Date -Format s); Mods = @($installed) + $before + $keep; Saves = $known } $Record
   }
-  foreach ($m in $mods) {
+  foreach ($m in $mods) { try {
     New-Item -ItemType Directory -Force $m | Out-Null
     $prev = if ($old) { $old.Mods | Where-Object { $_.Path -ieq $m } } else { $null }
     Remove-OldArchive $m $prev
     # the mod loader: 0.2 or newer reads loose files
     $dll = Join-Path $m 'vicerpf_mods.dll'
     $was = if (Test-Path -LiteralPath $dll) { (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLower() } else { '' }
-    $added = [bool]($prev -and $prev.AddedLoader -and $was -eq (Get-RecordedLoader $prev $old.Version))   # ours, and still the same one
-    $lmb = Test-Lmb $m
+    $added = [bool]($prev -and $prev.AddedLoader -and $was -eq (Get-RecordedLoader $prev))   # ours, and still the same one
+    $lmb = (Test-Lmb $m) -or $m -ieq $byHand        # by hand: may be for larp-more-better, and that loader works everywhere
     $use = $loader; $useHash = $LoaderSha256; $useName = $LoaderVersion
     if ($lmb) {
       if ((Test-Path -LiteralPath $LmbLoader) -and (Get-FileHash -LiteralPath $LmbLoader -Algorithm SHA256).Hash.ToLower() -eq $LmbLoaderSha256) { $use = $LmbLoader; $useHash = $LmbLoaderSha256; $useName = "$LoaderVersion for larp-more-better" }
       elseif ($was -eq $LmbLoaderSha256) { $useHash = $LmbLoaderSha256 }                     # installed already: all it needs
       else { $lmbLeft = $true; Write-Warn "$m : loader\vicerpf_mods.dll is missing from this package (did a virus scanner take it?). Without it garages stay one-car in larp-more-better." }
     }
-    $entry = [pscustomobject]@{ Path = $m; Method = 'loose'; AddedLoader = ($added -or -not $was); Loader = $useHash }
+    # switched off in VODKA's launcher: a second copy beside it would work, but the launcher then can't switch either
+    $parked = if (-not $was) { @('disabled', 'off') | Where-Object { Test-Path -LiteralPath "$dll.$_" } } else { $null }
+    $entry = [pscustomobject]@{ Path = $m; Method = 'loose'; AddedLoader = ($added -or -not ($was -or $parked)); Loader = $useHash }
     [void]$installed.Add($entry); Save-Record
     $official = if ($was -eq $LoaderSha256) { $LoaderVersion } elseif ($OlderLoaders.ContainsKey($was)) { $OlderLoaders[$was] } elseif ($NewerLoaders.ContainsKey($was)) { $NewerLoaders[$was] } else { '' }
-    if (-not $was) { Copy-Item -LiteralPath $use $dll; Write-Ok "$m : mod loader $useName added" }
+    if ($parked) { $loaderOff += $m; Write-Warn "$m : the mod loader (vicerpf_mods.dll) is switched off here. Switch it on in your launcher's mods page, or garages stay one-car." }
+    elseif (-not $was) { Copy-Item -LiteralPath $use $dll; Write-Ok "$m : mod loader $useName added" }
     elseif ($was -eq $useHash) { }
     elseif ($was -eq $LmbLoaderSha256) { $entry.AddedLoader = $false }                       # works everywhere
     elseif ($lmb -and $useHash -eq $LmbLoaderSha256 -and $official) {                        # an official one does nothing there
@@ -225,7 +279,9 @@ if (-not $DryRun) {
     }
     elseif ($OlderLoaders.ContainsKey($was)) { Copy-Item -LiteralPath $use $dll -Force; Write-Ok "$m : mod loader updated from $official to $useName" }
     elseif ($official) { $entry.AddedLoader = $false; Write-Ok "$m : mod loader $official is here already" }
+    elseif ($lmb) { $entry.AddedLoader = $false; $lmbMaybe = $true; Write-Warn "$m : a mod loader this installer doesn't know is here, left alone. The official ones don't work in larp-more-better yet." }
     else { $entry.AddedLoader = $false; Write-Warn "$m : another build of the mod loader is here, left alone (loose files need vicerpf-modloader 0.2 or newer)" }
+    if ($m -like 'G:\*' -and $labels[$m.ToLower()] -like '*VODKA*') { Write-Warn "$m : VODKA can't load this mod's files from a drive with the letter G:. If garages stay one-car, move VODKA to another drive and run this again." }
     Save-Record
     # another mod with the same files: the loader takes the folder whose name comes first
     foreach ($o in @(Get-ChildItem -LiteralPath (Join-Path $m 'loose') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ine $ModName })) {
@@ -242,7 +298,7 @@ if (-not $DryRun) {
       Copy-Item -LiteralPath $pair[0] $to
     }
     Write-Ok "$m : installed"
-  }
+  } catch { Stop-Install "$m : a file there could not be written ($($_.Exception.Message)). Close the game, its launcher and anything else that uses this folder, then run this again." } }
 }
 
 # ---- 6. saves -------------------------------------------------------------------------------------------------------
@@ -288,6 +344,7 @@ if ($savesState -eq 'ok') {
       [IO.Directory]::Move($part, $backup)
     } catch { Stop-Install "could not back up $s ($($_.Exception.Message)), so no garages were upgraded there. The mod itself is installed." }
     Write-Note "backed up to $backup"
+    Write-Note 'upgrading, about 10 seconds for each save. Please leave this window open...'
     & $node $Helper saves $core $s $Garages --write
     if ($LASTEXITCODE -ne 5) { $storySaves = $true }
     switch ($LASTEXITCODE) {
@@ -309,12 +366,19 @@ if ($DryRun) {
   exit 0
 }
 Write-Host 'Done: the mod is installed. Start the game through your launcher as usual.' -ForegroundColor Green
+if ($mods | Where-Object { $_ -ieq $byHand }) { Write-Warn "One step is left for you: copy everything in '$byHand' (the loose folder and vicerpf_mods.dll) into your launcher's mods folder." }
 switch ($savesState) {
-  'ok' { Write-Host 'The garages from the list that you own in your saves are two-car garages now. Save backups are in:' }
-  'partly' { Write-Warn 'Not every save or garage could be upgraded (see above). Save backups are in:' }
+  'ok' { Write-Host 'The garages from the list that you own are two-car garages now, in the saves in:' }
+  'partly' { Write-Warn 'Not every save or garage could be upgraded (see above). The saves looked at are in:' }
   'skipped' { Write-Warn 'Your saves were skipped, so garages you already own stay one-car until you run this without -SkipSaves.' }
   'nostory' { Write-Warn 'No story saves were found, so there was nothing to upgrade. If you have some, run this again and paste your saves folder.' }
   'none' { Write-Warn 'No saves folder was found, so garages you already own stay one-car. Run this again and paste your saves folder.' }
 }
-if ($savesState -eq 'ok' -or $savesState -eq 'partly') { Write-Host "   $(Join-Path $App 'save-backups')" }
+if ($savesState -eq 'ok' -or $savesState -eq 'partly') {
+  $saves | ForEach-Object { Write-Host "   $_" }
+  Write-Host 'Do you play with saves in another folder? Run this again and paste that folder. Save backups are in:'
+  Write-Host "   $(Join-Path $App 'save-backups')"
+}
+if ($loaderOff.Count) { Write-Warn "The mod loader is switched off in: $($loaderOff -join ', '). Switch vicerpf_mods.dll on in your launcher's mods page, or garages stay one-car." }
+if ($lmbMaybe) { Write-Warn 'In larp-more-better the garages may stay one-car, because of the mod loader that is there: see above. If they do, delete vicerpf_mods.dll in its mods folder and run this again.' }
 if ($lmbLeft) { Write-Warn 'In larp-more-better the garages stay one-car: see above.' }

@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.1.2.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.3.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -24,6 +24,11 @@ Take-Two.
    (or **More info > Run anyway**).
 4. It lists the folders it found, each labelled with its launcher. **Press Enter, type Y**, and wait a few minutes.
    Then play as usual.
+
+**Your launcher isn't listed?** Drag its folder (the one with `vodka.exe`, `larp.exe` or the like) onto **Install Two-Car
+Garages.bat**, or into its window when it asks. **By hand:** type **M** there, and it makes a folder **Copy into your mods
+folder** next to itself; copy what's in it into your launcher's mods folder. (It's built from your own game files, so it
+can't be a download.) Your saves still need the installer for the garages you already own: let it find them, or drag in your saves folder.
 
 Details, options and uninstalling are below.
 
@@ -56,9 +61,9 @@ Story garages that are already two-car, houses, the small store-and-bolt garage 
 2. Close the game and its launcher (the installer also checks, but can't recognise every launcher).
 3. Unzip this folder anywhere and double-click **Install Two-Car Garages.bat**.
 4. It shows the mods folders and saves folders it found, each labelled with its launcher (larp / LarpCity, VODKA,
-   larp-more-better, VIctory, darner), and where your saves get backed up. Most people just press Enter. Only if one
-   of your launchers keeps its mods or saves somewhere custom (a launch script that sets `LARP_DATA_DIR` or
-   `LARP_MODS_DIR`, or a portable install), paste that folder when it asks.
+   larp-more-better, larp-amd builds, VIctory, darner), and where your saves get backed up. Most people just press Enter.
+   If a launcher is missing, or keeps its mods or saves somewhere custom (a launch script that sets `LARP_DATA_DIR` or
+   `LARP_MODS_DIR`), drag that folder into the window.
 5. Type **Y**. It takes a minute or two.
 6. Start the game through your launcher as usual.
 
@@ -87,7 +92,7 @@ What the installer does, in order:
 
 Options for the command line (`scripts\install.ps1`): `-DryRun` (build and check everything, but change no mods folder
 and no save),
-`-GameDir`, `-ModsFolder a,b`, `-SavesFolder a,b`, `-NoAutoDetect`, `-SkipSaves`, `-Yes`.
+`-GameDir`, `-ModsFolder a,b`, `-SavesFolder a,b`, `-Folder <launcher folder>` (what drag and drop uses), `-Manual` (the folder to copy by hand), `-NoAutoDetect`, `-SkipSaves`, `-Yes`.
 
 ## larp-more-better
 
@@ -118,10 +123,16 @@ with it. The mod itself has to be in each launcher's mods folder: run the instal
 folder.
 
 **My game or my launcher is on another drive.** The installer looks for the game and for launchers on every drive (a
-few folders deep; for the game, it then asks you to pick the folder). If it misses one, paste the launcher's mods
-folder when it asks, or run it from PowerShell in the unzipped folder and name them:
+few folders deep, and in AppData, where VODKA's setup puts itself; if the game isn't found, it asks for its folder). If it misses
+one, drop the launcher's folder on the installer, or run it from PowerShell in the unzipped folder and name them:
 `powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -GameDir D:\Games\GTA6 -ModsFolder C:\path\to\launcher\mods`
 (add `-SavesFolder <folder>` for saves it didn't find). Your saves are backed up first either way.
+
+**VODKA on a drive G:?** VODKA can't load loose files from a real drive with the letter G: (says the mod loader's 0.2.6 release
+page), so keep its mods folder on another drive. The installer warns you.
+
+**The mod loader is switched off?** VODKA's launcher can switch mods off, and a new mod profile there starts with everything off.
+Switch `vicerpf_mods.dll` on in it.
 
 **Garages I buy later?** Garages from the list that you buy after installing should come as two-car garages
 straight away (not tested yet, since our test saves already owned them all).
@@ -147,6 +158,9 @@ small archives from the loose folder, reached the world and closed normally, wit
 larp-more-better with the loader fix from vicerpf-modloader#1 (Kerosene loaded beside it). The two archives the
 installer builds are byte for byte the ones 1.0.x's rebuilt 20 GB archive held. Upgrading a 1.0.x install (three
 launchers sharing one 20 GB copy) removed the copy and freed the space.
+
+1.1.3: installing by itself, by drag and drop and by hand, switched-off, unknown and locked mod loaders, and uninstalling, run in stand-in launcher folders with
+made-up saves; not run in the game again, since the mod itself is the same.
 
 1.1.2: first install, update, reinstall and uninstall, run in stand-in launcher folders on Windows with a copy of a real save,
 also without Node.js. The two archives are the same as before. In larp-more-better 0.8.1 the bundled loader gave the game both
@@ -183,6 +197,13 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.3:** the installer finds more launchers. The mod itself is unchanged: if your garages work, there is nothing to update.
+  - It finds VODKA where its setup program puts it (in the hidden AppData folder), and the saves VODKA keeps there. Before,
+    garages you already owned could stay one-car on VODKA.
+  - It finds larp-amd builds and other launchers that only have a `larp.exe`. (Not tried in the game on those yet.)
+  - Drop your launcher's folder on the installer, or drag it into its window. Or type M for a folder to copy by hand.
+  - It knows vicerpf-modloader 0.2.6, and says so when the loader is switched off, when it's one it doesn't know, or when a file is in use.
+  - Uninstalling also removes the mod loader in folders that 1.1.0 or 1.1.1 had put it in.
 - **1.1.2:** larp-more-better works, and a review of the installer. The mod itself is unchanged: if your garages work, there
   is nothing to update.
   - The installer puts a mod loader with the needed fix into larp-more-better.
