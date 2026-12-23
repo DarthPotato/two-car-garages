@@ -9,19 +9,30 @@
 //       so everything else stays as it was.
 //   node twocar.js extract-core <editor.html> <folder>
 //       Takes the save core (savecore.js, wbsign.js) out of the GTA VI save editor's page (0x000NULL/gta6-save-editor,
-//       MIT), downloaded by the installer from its official address.
+//       MIT), downloaded by the installer from its official address. Only the exact core this version was tested with is
+//       accepted (SHA-256): exit code 4 if the page now has another one.
+//   node twocar.js check-core <folder>
+//       Exit code 0 if the folder already holds that core.
+//   node twocar.js recover <saves folder>
+//       Puts back the old files of a save if an earlier run was interrupted halfway through replacing them.
 //   node twocar.js saves <core folder> <saves folder> <garages.json> [--write]
 //       In every story save under the folder (the newest version of each slot), turns the garage_01 item of each listed
 //       garage the save owns into garage_02. Checks the rebuilt save reads back with only those values changed before
-//       writing anything. Without --write it only reports. The installer backs up the whole saves folder first.
+//       writing anything. Exit codes: 2 some saves or garages left alone, 3 a save could not be put back after a failed
+//       write, 4 the save core is not the tested one or can't be read (no save read or written), 5 no story saves found. Without --write it only reports. The installer backs up the whole saves folder first.
 'use strict';
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
 const GARAGE_01 = 0xb614395b, GARAGE_02 = 0x87d55cde;
 const le = h => Buffer.from([h & 255, (h >>> 8) & 255, (h >>> 16) & 255, h >>> 24]).toString('hex');
 const SLOT_INDOOR_LE = le(0x8d67a626);          // slotid_garage_container
 const VEHICLE_0 = '0x2255FA35', VEHICLE_1 = '0x1142580E';
 const CATALOG_IN_MOD = 'pack/story000/story000.rpf/data/itemdatabase/catalog_sp.rpf/catalog_sp.zmt.xml';
+// The save core this version was tested with. A different one is never run: it writes saves.
+const CORE_SHA256 = {
+  'savecore.js': '32f313136c0d6a1dc72c3682b5e65b38e3b029718fa614857103fe204e84c290',
+  'wbsign.js': '96d12f9bc6d6b5b8fe17b97137008c1f7b520fb1966ace5b674e25a124c48109',
+};
 const REALESTATE_IN_MOD = 'pack/story000/story000.rpf/levels/americas/script_data.rpf/realestate_data.zmt.xml';
 
 function fail(msg) { console.error('ERROR: ' + msg); process.exit(1); }
@@ -100,12 +111,24 @@ function build(catalog, realestate, garagesFile, out) {
 
 // ---- the save editor's core ------------------------------------------------------------------------------------
 
+const coreOk = (name, data) => crypto.createHash('sha256').update(data).digest('hex') === CORE_SHA256[name];
+
+function checkCore(dir) {
+  let ok = true;
+  try { ok = Object.keys(CORE_SHA256).every(f => coreOk(f, fs.readFileSync(path.join(dir, f)))); } catch (e) { ok = false; }
+  if (!ok) process.exit(4);
+}
+
 function extractCore(html, outDir) {
   const page = fs.readFileSync(html, 'utf8');
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   const i = scripts.findIndex(s => s.includes('const SaveCore = (() =>'));
   if (i < 1) fail('the save editor page has no save core (has the page changed?)');
   if (!/module\.exports/.test(scripts[i]) || !/module\.exports/.test(scripts[i - 1])) fail('the save editor core has an unknown shape');
+  if (!coreOk('savecore.js', scripts[i]) || !coreOk('wbsign.js', scripts[i - 1])) {
+    console.error('The save editor has changed since this version of the mod was tested, so it is not used on your saves.');
+    process.exit(4);
+  }
   fs.mkdirSync(outDir, {recursive: true});
   fs.writeFileSync(path.join(outDir, 'savecore.js'), scripts[i]);
   fs.writeFileSync(path.join(outDir, 'wbsign.js'), scripts[i - 1]);
@@ -154,18 +177,96 @@ function containers(root) {
   return out;
 }
 
+// Replacing a save's two files. The old ones are kept beside them until the new ones are in, with a marker that holds
+// the hashes of the old and the new files: if this is interrupted (window closed, power cut), `recover` sorts it out on
+// the next run. Every file is written beside its place and renamed, so a file is always whole.
+const PENDING = 'twocar-pending', OLD = n => n + '.twocar-old', NEW = n => n + '.twocar-new', NAMES = ['0', '1'];
+const sha = d => crypto.createHash('sha256').update(d).digest('hex');
+const at = (dir, n) => path.join(dir, n);
+function writeSynced(file, data) {
+  const h = fs.openSync(file, 'w');
+  try { fs.writeFileSync(h, data); fs.fsyncSync(h); } finally { fs.closeSync(h); }
+}
+const current = dir => NAMES.map(n => fs.existsSync(at(dir, n)) ? sha(fs.readFileSync(at(dir, n))) : null);
+// Puts the old files back. `old` holds both, already checked, before anything is touched.
+function putBack(dir, old, hashes) {
+  NAMES.forEach((n, i) => { if (sha(old[i]) !== hashes[i]) throw new Error('the kept copy of file ' + n + ' is damaged'); });
+  const now = current(dir);
+  NAMES.forEach((n, i) => {
+    if (now[i] === hashes[i]) return;
+    writeSynced(at(dir, NEW(n)), old[i]); fs.renameSync(at(dir, NEW(n)), at(dir, n));
+  });
+  if (current(dir).some((h, i) => h !== hashes[i])) throw new Error('the old files could not be put back');
+}
+function tidy(dir) {                                        // the marker first: without it the copies mean nothing
+  for (const f of [PENDING, PENDING + '-new', ...NAMES.map(OLD), ...NAMES.map(NEW)]) {
+    try { fs.rmSync(at(dir, f), {force: true}); } catch (e) { if (f === PENDING) return false; }
+  }
+  return true;
+}
+// Writes both files, or puts both old ones back. `before` is what the save was read from: if it changed since, nothing
+// is written. An error with .damaged set means putting back didn't work either; the kept copies and the marker then stay.
+function writeSave(dir, before, after, check) {
+  before = before.map(d => Buffer.from(d)); after = after.map(d => Buffer.from(d));
+  const was = before.map(sha), will = after.map(sha);
+  try {
+    if (fs.existsSync(at(dir, PENDING))) throw new Error('an interrupted upgrade is still open here');
+    if (current(dir).some((h, i) => h !== was[i])) throw new Error('it changed while it was being upgraded; is the game open?');
+    for (const n of NAMES) fs.accessSync(at(dir, n), fs.constants.W_OK);
+    NAMES.forEach((n, i) => { writeSynced(at(dir, OLD(n)), before[i]); writeSynced(at(dir, NEW(n)), after[i]); });
+    writeSynced(at(dir, PENDING + '-new'), JSON.stringify({note: 'Two-Car Garages was replacing this save. Run its installer again to sort it out.', old: was, new: will}));
+    fs.renameSync(at(dir, PENDING + '-new'), at(dir, PENDING));
+  } catch (e) { if (!fs.existsSync(at(dir, PENDING))) tidy(dir); throw e; }      // nothing replaced yet
+  try {
+    for (const n of NAMES) fs.renameSync(at(dir, NEW(n)), at(dir, n));
+    if (current(dir).some((h, i) => h !== will[i])) throw new Error('the files were not written as they should be');
+    check();
+    if (!tidy(dir)) throw new Error('could not finish');
+  } catch (e) {
+    try { putBack(dir, before, was); } catch (e2) { e.damaged = true; }
+    if (!e.damaged) tidy(dir);                              // if the marker stays, `recover` finds the old files in place
+    throw e;
+  }
+}
+
+// Sorts out what an interrupted run left behind, anywhere under the folder. Files it doesn't know (the game saved there
+// since, or a backup was copied over) are never touched. Exit code 3 if a half-written save could not be put back.
+function recover(root) {
+  const walk = d => {
+    const names = fs.readdirSync(d, {withFileTypes: true});
+    if (names.some(e => e.name === PENDING)) {
+      const label = '  ' + path.basename(path.dirname(d)).split('~')[0] + '/' + path.basename(d) + ': ';
+      try {
+        const m = JSON.parse(fs.readFileSync(at(d, PENDING), 'utf8')), now = current(d);
+        if (!Array.isArray(m.old) || !Array.isArray(m.new) || m.old.length !== 2 || m.new.length !== 2) throw new Error('its marker is damaged');
+        const whole = h => now.every((x, i) => x === h[i]), known = now.every((x, i) => x === m.old[i] || x === m.new[i]);
+        if (!whole(m.old) && !whole(m.new) && known) {
+          putBack(d, NAMES.map(n => fs.readFileSync(at(d, OLD(n)))), m.old);
+          console.log(label + 'an earlier run was interrupted here, the old save is back');
+        } else if (!known) console.log(label + 'an earlier run was interrupted here, but the save was changed since: left as it is');
+        if (!tidy(d)) throw new Error('its marker could not be removed');
+      } catch (e) { console.error(label + 'an interrupted upgrade could not be sorted out (' + e.message + ')\n  in ' + d); process.exit(3); }
+    } else if (names.some(e => /^([01]\.twocar-(old|new)|twocar-pending-new)$/.test(e.name))) tidy(d);
+    for (const e of names) if (e.isDirectory()) walk(path.join(d, e.name));
+  };
+  walk(root);
+}
+
 function saves(coreDir, root, garagesFile, write) {
+  checkCore(coreDir);
   global.WBSIGN = require(path.resolve(coreDir, 'wbsign.js'));
   const C = require(path.resolve(coreDir, 'savecore.js'));
   const ids = new Map(JSON.parse(fs.readFileSync(garagesFile, 'utf8')).garages.map(g => [parseInt(g.id, 16) >>> 0, g.name]));
-  const read = d => C.openContainer(new Uint8Array(fs.readFileSync(path.join(d, '0'))), new Uint8Array(fs.readFileSync(path.join(d, '1'))));
-  let upgraded = 0, problems = 0;
+  const open = files => C.openContainer(...files.map(f => new Uint8Array(f)));
+  const load = d => NAMES.map(n => fs.readFileSync(at(d, n)));
+  let upgraded = 0, problems = 0, stories = 0;
   for (const dir of containers(root)) {
     const slot = path.basename(path.dirname(dir)).split('~')[0] + '/' + path.basename(dir);
-    let c;
-    try { c = read(dir); } catch (e) { console.log('  ' + slot + ': could not be opened, left alone (' + e.message + ')'); problems++; continue; }
+    let c, files;
+    try { files = load(dir); c = open(files); } catch (e) { console.log('  ' + slot + ': could not be opened, left alone (' + e.message + ')'); problems++; continue; }
     const entry = c.jsav && c.jsav.entries.find(e => hex8(e.hash) === 'd3f59a5e');
     if (!entry) continue;                                   // not a story save
+    stories++;
     try {
       const text = entry.text, rows = mainRows(text);
       const changes = [];
@@ -174,8 +275,9 @@ function saves(coreDir, root, garagesFile, write) {
         if (!prop) continue;                                // not owned in this save
         const cont = rows.filter(r => r.pguid === prop.guid && r.slot === 0x8d67a626);
         const gar = cont.flatMap(k => rows.filter(r => r.pguid === k.guid && r.slot === 0x48c26615));
-        if (gar.length !== 1) { console.log('  ' + slot + ': ' + name + ' has an unexpected layout, left alone'); continue; }
+        if (gar.length !== 1) { console.log('  ' + slot + ': ' + name + ' has an unexpected layout, left alone'); problems++; continue; }
         if (gar[0].item === GARAGE_01) changes.push({row: gar[0].pos, raw: gar[0].raw, name});
+        else if (gar[0].item !== GARAGE_02) { console.log('  ' + slot + ': ' + name + ' holds an unknown garage item, left alone'); problems++; }
       }
       if (!changes.length) { console.log('  ' + slot + ' (' + c.label + '): nothing to change'); continue; }
       const [s0, s1] = itemIdsSpan(text);
@@ -190,31 +292,38 @@ function saves(coreDir, root, garagesFile, write) {
       const after = mainRows(entry.text), before = rows;
       const diff = after.filter((r, i) => r.item !== before[i].item || r.guid !== before[i].guid || r.pguid !== before[i].pguid || r.slot !== before[i].slot);
       if (diff.length !== changes.length || diff.some(r => r.item !== GARAGE_02)) throw new Error('unexpected changes');
-      const {b0, b1} = C.buildContainer(c);
-      const back = C.openContainer(b0, b1), orig = read(dir);
+      const wanted = entry.text, {b0, b1} = C.buildContainer(c);
+      const back = C.openContainer(b0, b1), orig = open(files);
       const k = orig.jsav.entries.findIndex(e => hex8(e.hash) === 'd3f59a5e');
-      if (!orig.jsav.entries.every((e, j) => j === k || e.text === back.jsav.entries[j].text)) throw new Error('other parts of the save would change');
-      const backRows = mainRows(back.jsav.entries[k].text);
-      if (changes.some(ch => backRows[ch.row].item !== GARAGE_02)) throw new Error('the rebuilt save does not read back');
+      const now = back.jsav.entries, was = orig.jsav.entries;
+      if (now.length !== was.length || !was.every((e, j) => hex8(e.hash) === hex8(now[j].hash))) throw new Error('the rebuilt save has other parts');
+      if (!was.every((e, j) => j === k || e.text === now[j].text)) throw new Error('other parts of the save would change');
+      if (now[k].text !== wanted) throw new Error('the rebuilt save does not read back');
       const what = changes.map(ch => ch.name).join(', ');
       if (!write) { console.log('  ' + slot + ' (' + c.label + '): would make 2-car: ' + what); upgraded++; continue; }
-      fs.writeFileSync(path.join(dir, '0'), b0);
-      fs.writeFileSync(path.join(dir, '1'), b1);
-      const check = mainRows(read(dir).jsav.entries[k].text);
-      if (changes.some(ch => check[ch.row].item !== GARAGE_02)) throw new Error('the written save does not read back: restore the backup');
+      writeSave(dir, files, [b0, b1], () => {
+        if (open(load(dir)).jsav.entries[k].text !== wanted) throw new Error('the written save does not read back');
+      });
       console.log('  ' + slot + ' (' + c.label + '): now 2-car: ' + what);
       upgraded++;
     } catch (e) {
+      if (e.damaged) {
+        console.log('  ' + slot + ': WRITING FAILED and the old files could not be put back (' + e.message + ').');
+        process.exit(3);
+      }
       console.log('  ' + slot + ': left alone (' + e.message + ')');
       problems++;
     }
   }
   console.log((write ? 'saves upgraded: ' : 'saves to upgrade: ') + upgraded + (problems ? ', left alone with a problem: ' + problems : ''));
   if (problems) process.exitCode = 2;
+  else if (!stories) { console.log('  no story saves here'); process.exitCode = 5; }
 }
 
 const [cmd, ...a] = process.argv.slice(2);
 if (cmd === 'build' && a.length === 4) build(...a);
+else if (cmd === 'recover' && a.length === 1) recover(a[0]);
+else if (cmd === 'check-core' && a.length === 1) checkCore(a[0]);
 else if (cmd === 'extract-core' && a.length === 2) extractCore(...a);
 else if (cmd === 'saves' && a.length >= 3) saves(a[0], a[1], a[2], a.includes('--write'));
-else fail('usage: build | extract-core | saves (see the top of this file)');
+else fail('usage: build | recover | check-core | extract-core | saves (see the top of this file)');

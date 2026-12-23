@@ -1,2 +1,3 @@
 # keep the .bat files byte for byte (Windows line endings), also in GitHub's zip download
 *.bat -text
+*.dll binary

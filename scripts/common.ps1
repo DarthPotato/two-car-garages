@@ -4,7 +4,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ModName = 'twocar-garages'
-$ModVersion = '1.1.1'
+$ModVersion = '1.1.2'
 $App = Join-Path $env:LOCALAPPDATA 'TwoCarGarages'          # tools, the built mod, save backups, the install record
 $Record = Join-Path $App 'installed.json'
 $ArchiveRel = 'rpf\pack\story000\story000.rpf'              # 1.0.x: the rebuilt 20 GB archive, under a mods folder
@@ -26,6 +26,17 @@ $OlderLoaders = @{
   '7914c16d3349c9a123355cc4f73e91dd1a6ff98d6b621649fe9865c31ba44de2' = 'v0.1.1'
   '6e7fdf778cfdf6bfda37163cb4cfe75550572338e2643a6ba6164bf11c8a008f' = 'v0.2.0'
 }
+# Newer official loaders: fine as they are.
+$NewerLoaders = @{
+  '2726fcc232bed54659b34a2b39702d8ca5a6cbfeb3ddfaee63c2ecf7b0229473' = 'v0.2.2'
+  '525e9577c5acf8c3c684839bbc1cc7c98d0941414545eeddd3ce821baecc4062' = 'v0.2.3'
+  'e4d6ed852ab97eef9cec891f29a19dd342445b5a404b7e5f0015e3ff0d7bd7c5' = 'v0.2.4'
+  '345c13d16087f68435574a35525fad9b110b6db51bbcfe0513bc300c277df789' = 'v0.2.5'
+}
+# larp-more-better: the same loader 0.2.1 with the fix it needs there (vicerpf-modloader pull request 1), in this package.
+$LmbLoader = Join-Path (Split-Path $PSScriptRoot) 'loader\vicerpf_mods.dll'
+$LmbLoaderSha256 = '9b264f47cea4e313d4eec45efa6432c344f32ff1bdd47f422fdf041ea2df91f8'
+$KeptLoader = 'vicerpf_mods.dll.before-twocar'             # the loader that was there, put back by the uninstaller
 $NodeVersion = 'v24.20.0'
 $NodeUrl = "https://nodejs.org/dist/$NodeVersion/node-$NodeVersion-win-x64.zip"
 $NodeSums = "https://nodejs.org/dist/$NodeVersion/SHASUMS256.txt"
@@ -43,37 +54,87 @@ function Stop-Install($t) {
   exit 1
 }
 
-function Assert-GameClosed {
-  $names = 'victory', 'foxhound', 'darner', 'larp', 'vodka', 'OceanDrive', 'game_scarlett_master'
-  $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $names -contains $_.ProcessName }
-  if ($running) { Stop-Install ("Close the game first (running: " + (($running | ForEach-Object ProcessName | Select-Object -Unique) -join ', ') + ').') }
+# By name (larp-more-better's game is larp-znver5.exe and the like, larp-launcher.exe starts it). $SavesFolders: also
+# stops if a program has one of them in use under another name: larp and its forks keep crashes.log, beside the saves
+# folder, open while the game runs.
+function Assert-GameClosed([string[]]$SavesFolders = @()) {
+  $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(victory|foxhound|darner|larp|larpcity|vodka|oceandrive|game_scarlett_master)$|^larp-' }
+  if ($running) { Stop-Install ("Close the game and its launcher first (running: " + (($running | ForEach-Object ProcessName | Select-Object -Unique) -join ', ') + ').') }
+  foreach ($s in $SavesFolders) {
+    if (-not $s -or -not (Test-Path -LiteralPath $s)) { continue }          # e.g. on an unplugged drive
+    $log = Join-Path (Split-Path $s) 'crashes.log'
+    if (-not [IO.File]::Exists($log)) { continue }
+    try { [IO.File]::Open($log, 'Open', 'Read', 'None').Close() }
+    catch { if ($_.Exception.InnerException.HResult -eq 0x80070020) { Stop-Install "Close the game first: a program has $log open, as launchers do while the game runs." } }
+  }
+}
+
+# One installer or uninstaller at a time.
+function Enter-Lock {
+  $script:Lock = New-Object Threading.Mutex($false, 'Local\TwoCarGarages')
+  $mine = $false
+  try { $mine = $script:Lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mine = $true }
+  if (-not $mine) { Stop-Install 'the installer or uninstaller is already running in another window.' }
+}
+
+# The loader an earlier version of this installer put in place, for records that don't say (before 1.1.2). Unknown for 1.0.x.
+function Get-RecordedLoader($entry, $version) {
+  if ($entry.Loader) { return $entry.Loader }
+  if ($entry.Method -eq 'loose' -and @('1.1.0', '1.1.1') -contains $version) { return '342c9e718b0dc9620e2ac4603783f467f84d5818d8e1c18af46782f7485c58bb' }
+  return ''
 }
 
 function Get-Download($url, $file) {
   Write-Note "downloading $url"
-  Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
+  for ($try = 1; ; $try++) {
+    try { (New-Object Net.WebClient).DownloadFile($url, $file); return }   # (Invoke-WebRequest fails in folders with [ ])
+    catch {
+      Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+      if ($try -ge 3) { Stop-Install "could not download $url ($($_.Exception.Message)). Check your internet connection and run this again." }
+      Start-Sleep 2
+    }
+  }
+}
+
+# Unpacks a zip into a folder (Expand-Archive fails in folders with [ ] in their name). $Only: just the file of that name.
+# Files get their real name when they are complete, so an unpack that was cut off is done again.
+function Expand-Zip($zip, $dir, $Only) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $base = [IO.Path]::GetFullPath($dir).TrimEnd('\') + '\'
+  $z = [IO.Compression.ZipFile]::OpenRead($zip)
+  try {
+    foreach ($e in $z.Entries) {
+      if (-not $e.Name -or ($Only -and $e.Name -ne $Only)) { continue }
+      $to = [IO.Path]::GetFullPath((Join-Path $base $e.FullName))
+      if (-not $to.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { throw "unexpected path in $zip" }
+      [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+      [IO.Compression.ZipFileExtensions]::ExtractToFile($e, "$to.part", $true)
+      if ([IO.File]::Exists($to)) { [IO.File]::Delete($to) }
+      [IO.File]::Move("$to.part", $to)
+    }
+  } finally { $z.Dispose() }
 }
 
 function Get-Vicerpf {
   $dir = Join-Path $App "tools\vicerpf-$VicerpfVersion"
-  $exe = Get-ChildItem $dir -Recurse -Filter vicerpf.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+  $exe = Get-ChildItem -LiteralPath $dir -Recurse -Filter vicerpf.exe -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($exe) { return $exe.FullName }
   New-Item -ItemType Directory -Force $dir | Out-Null
   $zip = Join-Path $dir 'vicerpf.zip'
   Get-Download $VicerpfUrl $zip
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $VicerpfSha256) { Remove-Item $zip; Stop-Install 'the vicerpf download does not match its published SHA-256.' }
-  Expand-Archive $zip $dir -Force; Remove-Item $zip
-  return (Get-ChildItem $dir -Recurse -Filter vicerpf.exe | Select-Object -First 1).FullName
+  if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower() -ne $VicerpfSha256) { Remove-Item -LiteralPath $zip; Stop-Install 'the vicerpf download does not match its published SHA-256.' }
+  Expand-Zip $zip $dir; Remove-Item -LiteralPath $zip
+  return (Get-ChildItem -LiteralPath $dir -Recurse -Filter vicerpf.exe | Select-Object -First 1).FullName
 }
 
 # vicerpf-modloader, its official release, checked against the pinned SHA-256.
 function Get-Loader {
   $dir = Join-Path $App "tools\vicerpf-modloader-$LoaderVersion"
   $dll = Join-Path $dir 'vicerpf_mods.dll'
-  if ((Test-Path $dll) -and (Get-FileHash $dll -Algorithm SHA256).Hash.ToLower() -eq $LoaderSha256) { return $dll }
+  if ((Test-Path -LiteralPath $dll) -and (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLower() -eq $LoaderSha256) { return $dll }
   New-Item -ItemType Directory -Force $dir | Out-Null
   Get-Download $LoaderUrl $dll
-  if ((Get-FileHash $dll -Algorithm SHA256).Hash.ToLower() -ne $LoaderSha256) { Remove-Item $dll; Stop-Install 'the mod loader download does not match its published SHA-256.' }
+  if ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLower() -ne $LoaderSha256) { Remove-Item -LiteralPath $dll; Stop-Install 'the mod loader download does not match its published SHA-256.' }
   return $dll
 }
 
@@ -84,16 +145,16 @@ function Get-Node {
     if ([int]($v.Split('.')[0]) -ge 18) { return $onPath.Source }
   }
   $dir = Join-Path $App "tools\node-$NodeVersion"
-  $exe = Get-ChildItem $dir -Recurse -Filter node.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+  $exe = Get-ChildItem -LiteralPath $dir -Recurse -Filter node.exe -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($exe) { return $exe.FullName }
   New-Item -ItemType Directory -Force $dir | Out-Null
   $zip = Join-Path $dir 'node.zip'; $sums = Join-Path $dir 'SHASUMS256.txt'
   Get-Download $NodeUrl $zip
   Get-Download $NodeSums $sums
-  $want = (Select-String -Path $sums -Pattern ("node-$NodeVersion-win-x64.zip") -SimpleMatch | Select-Object -First 1).Line.Split(' ')[0]
-  if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $want) { Remove-Item $zip; Stop-Install 'the Node.js download does not match its published SHA-256.' }
-  Expand-Archive $zip $dir -Force; Remove-Item $zip, $sums
-  return (Get-ChildItem $dir -Recurse -Filter node.exe | Select-Object -First 1).FullName
+  $want = (Select-String -LiteralPath $sums -Pattern ("node-$NodeVersion-win-x64.zip") -SimpleMatch | Select-Object -First 1).Line.Split(' ')[0]
+  if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower() -ne $want) { Remove-Item -LiteralPath $zip; Stop-Install 'the Node.js download does not match its published SHA-256.' }
+  Expand-Zip $zip $dir 'node.exe'; Remove-Item -LiteralPath $zip, $sums
+  return (Get-ChildItem -LiteralPath $dir -Recurse -Filter node.exe | Select-Object -First 1).FullName
 }
 
 # Runs vicerpf with a name list of just the four names this mod needs (the two small archives and the files in
@@ -101,7 +162,7 @@ function Get-Node {
 function Invoke-Vicerpf {
   param([string]$Exe, [string[]]$Arguments)
   $names = Join-Path $App 'twocar-names.txt'
-  Set-Content -Path $names -Value @('data/itemdatabase/catalog_sp', 'levels/americas/script_data', 'catalog_sp', 'realestate_data') -Encoding ascii
+  Set-Content -LiteralPath $names -Value @('data/itemdatabase/catalog_sp', 'levels/americas/script_data', 'catalog_sp', 'realestate_data') -Encoding ascii
   $env:VICERPF_NAMES = $names
   & $Exe @Arguments
   if ($LASTEXITCODE -ne 0) { Stop-Install ("vicerpf " + ($Arguments -join ' ') + " failed (exit $LASTEXITCODE).") }
@@ -110,10 +171,10 @@ function Invoke-Vicerpf {
 function Find-GameDir([string]$given) {
   if ($given) { return $given }
   $cfg = Join-Path $App 'config.json'
-  if (Test-Path $cfg) { $g = (Get-Content $cfg -Raw | ConvertFrom-Json).GameDir; if ($g -and (Test-Path (Join-Path $g 'game_scarlett_master.exe'))) { return $g } }
+  if (Test-Path -LiteralPath $cfg) { $g = (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).GameDir; if ($g -and (Test-Path -LiteralPath (Join-Path $g 'game_scarlett_master.exe'))) { return $g } }
   Write-Note 'looking for the game folder (game_scarlett_master.exe) on your drives...'
   foreach ($d in (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null -and $_.Root -match '^[A-Z]:\\$' })) {
-    $hit = Get-ChildItem $d.Root -Filter game_scarlett_master.exe -Recurse -Depth 3 -ErrorAction SilentlyContinue |
+    $hit = Get-ChildItem -LiteralPath $d.Root -Filter game_scarlett_master.exe -Recurse -Depth 3 -ErrorAction SilentlyContinue |
       Where-Object { $_.FullName -notmatch '\\(Windows|ProgramData|\$Recycle\.Bin)\\' } | Select-Object -First 1
     if ($hit) { return $hit.DirectoryName }
   }
@@ -128,7 +189,7 @@ function Find-GameDir([string]$given) {
 function Find-LayerExes([string]$name, [int]$depth = 5) {
   $roots = @($env:USERPROFILE) + (Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null -and $_.Root -match '^[A-Z]:\\$' } | ForEach-Object Root)
   $found = foreach ($r in $roots) {
-    Get-ChildItem $r -Filter $name -Recurse -Depth $depth -ErrorAction SilentlyContinue |
+    Get-ChildItem -LiteralPath $r -Filter $name -Recurse -Depth $depth -ErrorAction SilentlyContinue |
       Where-Object { $_.FullName -notmatch '\\(deps|build|incremental|examples|Windows|ProgramData|\$Recycle\.Bin)\\' }
   }
   $found | Sort-Object FullName -Unique
@@ -155,7 +216,29 @@ function Resolve-RealPath([string]$p) {
   return $full
 }
 
+# UTF-8 with a mark: Windows PowerShell's default would lose letters like the Polish l in a user name.
+# Written beside the old file, read back, then swapped in, so a full disk or a closed window can't lose the old one.
+function Save-Json($data, $file) {
+  $new = "$file.new"
+  ConvertTo-Json $data -Depth 4 | Set-Content -LiteralPath $new -Encoding UTF8
+  if (-not (Get-Content -LiteralPath $new -Raw | ConvertFrom-Json)) { throw "could not write $file" }
+  if ([IO.File]::Exists($file)) { [IO.File]::Replace($new, $file, "$file.bak") } else { [IO.File]::Move($new, $file) }
+}
+
+# Files of other mods or of the user under a mods folder's rpf folder (hidden ones too); vicerpf-signed.txt is vicerpf's own.
+function Get-OtherFiles($dir) {
+  if (Test-Path -LiteralPath $dir) { Get-ChildItem -LiteralPath $dir -Recurse -File -Force | Where-Object { $_.Name -ne 'vicerpf-signed.txt' } }
+}
+
+# larp-more-better's folder has larp-launcher.exe, and its game is bin\larp-znver5.exe or the like.
+function Test-Lmb($mods) {
+  $top = Split-Path $mods
+  if (Test-Path -LiteralPath (Join-Path $top 'larp-launcher.exe')) { return $true }
+  $bin = Join-Path $top 'bin'
+  return [bool]((Test-Path -LiteralPath $bin) -and (Get-ChildItem -LiteralPath $bin -Filter 'larp-*.exe' -File))
+}
+
 function Read-Record {
-  if (Test-Path $Record) { return Get-Content $Record -Raw | ConvertFrom-Json }
+  if (Test-Path -LiteralPath $Record) { return Get-Content -LiteralPath $Record -Raw | ConvertFrom-Json }
   return $null
 }

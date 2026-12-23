@@ -12,13 +12,13 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.1.1.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.2.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
 ## Quick install
 
-1. Close the game.
+1. Close the game and its launcher.
 2. Unzip this folder anywhere.
 3. Double-click **Install Two-Car Garages.bat**. If Windows warns about a file from the internet, choose **Run**
    (or **More info > Run anyway**).
@@ -53,7 +53,7 @@ Story garages that are already two-car, houses, the small store-and-bolt garage 
 ## Install
 
 1. Back up your saves yourself too, if you like (the installer also does).
-2. Close the game.
+2. Close the game and its launcher (the installer also checks, but can't recognise every launcher).
 3. Unzip this folder anywhere and double-click **Install Two-Car Garages.bat**.
 4. It shows the mods folders and saves folders it found, each labelled with its launcher (larp / LarpCity, VODKA,
    larp-more-better, VIctory, darner), and where your saves get backed up. Most people just press Enter. Only if one
@@ -77,20 +77,25 @@ What the installer does, in order:
    an older official one to 0.2.1, and removes 1.0.x's 20 GB archive copy (or its shared link) if it finds it.
 5. Copies each saves folder to `%LOCALAPPDATA%\TwoCarGarages\save-backups`, then upgrades the garages from the list
    that each save owns. For that it uses the save core of the
-   [GTA VI save editor](https://github.com/0x000NULL/gta6-save-editor) (MIT), downloaded from its official page. In
+   [GTA VI save editor](https://github.com/0x000NULL/gta6-save-editor) (MIT), downloaded from its official page and
+   SHA-256 pinned (kept for next time): if the page has other code by then, your saves are left alone until this mod is
+   updated. In
    each save it changes one value per garage (the garage item `garage_01` becomes `garage_02`), and only after
-   rebuilding the save and checking that it reads back with nothing else changed. A save it can't check is left alone.
+   rebuilding the save and checking that it reads back with nothing else changed. A save it can't check is left alone,
+   and if writing one fails, its old files are put back. If the installer is closed or the PC goes off in the middle of
+   that, running the installer again puts the old files back first, unless that save was changed since.
 
-Options for the command line (`scripts\install.ps1`): `-DryRun` (build and check everything, change nothing),
+Options for the command line (`scripts\install.ps1`): `-DryRun` (build and check everything, but change no mods folder
+and no save),
 `-GameDir`, `-ModsFolder a,b`, `-SavesFolder a,b`, `-NoAutoDetect`, `-SkipSaves`, `-Yes`.
 
-## Known issue: larp-more-better
+## larp-more-better
 
-The mod installs into larp-more-better, but the official mod loader (vicerpf-modloader, 0.2.1 included) doesn't hook
-there yet, so its garages stay one-car. A fix is waiting to be merged:
-[vicerpf-modloader#1](https://github.com/0x000NULL/vicerpf-modloader/pull/1) (tested with 1.1.0's loose files in
-larp-more-better). Once it's in a loader release, a new version of this mod will use it. larp / LarpCity, VODKA,
-VIctory and darner work now.
+It works there since 1.1.2. The official mod loader (vicerpf-modloader) doesn't hook into larp-more-better yet, so this package
+brings a copy with the fix (`loader` folder, MIT; its README says what it is) and the installer puts it into larp-more-better's
+mods folder. An official loader that was there is kept and put back when you uninstall. The fix is waiting to be merged:
+[vicerpf-modloader#1](https://github.com/0x000NULL/vicerpf-modloader/pull/1). If a virus scanner removes that file, the
+installer says so.
 
 ## Uninstall
 
@@ -123,10 +128,12 @@ straight away (not tested yet, since our test saves already owned them all).
 
 **Other mods?** Plugin mods (ViceHook, Kerosene, Homestead...) don't touch archives and are fine as far as we know.
 Other vicerpf mods keep working. If another mod also replaces `catalog_sp.rpf` or `script_data.rpf`, only one of
-them can win (for loose files, the mod whose folder name comes first).
+them can win (for loose files, the mod whose folder name comes first); the installer tells you when it finds one.
 
-**Something went wrong with a save?** Copy the folder from `%LOCALAPPDATA%\TwoCarGarages\save-backups` back over your
-saves folder (game closed).
+**Something went wrong with a save?** Close the game and open `%LOCALAPPDATA%\TwoCarGarages\save-backups`. Each backup is
+a folder with a `.txt` of the same name that says which saves folder it is a copy of. Pick the newest one **whose
+`.txt` names the saves folder you want to repair** (not one ending in `.incomplete`), and copy everything in it over what
+is in that saves folder. Backups from before 1.1.2 have the saves folder in their name instead.
 
 ## Tested
 
@@ -140,6 +147,10 @@ small archives from the loose folder, reached the world and closed normally, wit
 larp-more-better with the loader fix from vicerpf-modloader#1 (Kerosene loaded beside it). The two archives the
 installer builds are byte for byte the ones 1.0.x's rebuilt 20 GB archive held. Upgrading a 1.0.x install (three
 launchers sharing one 20 GB copy) removed the copy and freed the space.
+
+1.1.2: first install, update, reinstall and uninstall, run in stand-in launcher folders on Windows with a copy of a real save,
+also without Node.js. The two archives are the same as before. In larp-more-better 0.8.1 the bundled loader gave the game both
+archives. Save writing has its own tests, with failed writes and power cuts (`node dev/tests/save-writing.js`).
 
 ## How it works
 
@@ -172,6 +183,23 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.2:** larp-more-better works, and a review of the installer. The mod itself is unchanged: if your garages work, there
+  is nothing to update.
+  - The installer puts a mod loader with the needed fix into larp-more-better.
+  - If Windows blocked one of a save's two files while it was being upgraded, the save could end up broken (the backup
+    was fine). Now the old files are put back, also after a closed window or a power cut (run the installer again).
+  - Only one installer or uninstaller runs at a time.
+  - It notices larp-more-better's running game (it has another program name), and most launchers by the log file they
+    keep open beside your saves.
+  - The save editor's code is checked before it is used on your saves.
+  - Backups have short names, so long folder names no longer stop them, and each is checked to be complete.
+  - Folder names with `[ ]` or letters like the Polish l work.
+  - It only says your garages were upgraded if they were.
+  - Removing old files no longer takes hidden files or text notes of yours with it.
+  - If installing stops halfway, the uninstaller still knows what to remove. It also remembers folders on an unplugged
+    drive, and leaves a mod loader you have replaced since.
+  - Clear messages for failed downloads, another mod that changes the same files, and
+    starting it from inside the zip.
 - **1.1.1:** the installer no longer skips launchers on another drive than Windows (it stopped with "no mods folder to
   install into"). The mod itself is unchanged: if 1.1.0 installed for you, there is nothing to update.
 - **1.1.0:** no more 20 GB: the two small archives are installed as loose files (about 9 MB), which
