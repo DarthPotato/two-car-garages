@@ -169,7 +169,7 @@ Overrides), Nerr's larp only with "Load local DLL and ASI mods" on. Mandy (Leoni
 Switch `vicerpf_mods.dll` on in it.
 
 **Garages I buy later?** Garages from the list that you buy after installing should come as two-car garages
-straight away (not tested yet, since our test saves already owned them all).
+straight away. We've seen that in one save, but haven't bought one ourselves in a test.
 
 **Other mods?** Plugin mods (ViceHook, Kerosene, Homestead...) don't touch archives and are fine as far as we know.
 Other vicerpf mods keep working. If another mod also replaces `catalog_sp.rpf` or `script_data.rpf`, only one of
@@ -195,8 +195,9 @@ installer builds are byte for byte the ones 1.0.x's rebuilt 20 GB archive held. 
 launchers sharing one 20 GB copy) removed the copy and freed the space.
 
 1.1.5, in the game on VODKA with copies of a real save: with the mod on and the save not upgraded, every car that was switched out ended up in
-no garage, and after five of them registering stopped working. With the mod off, the same save parked its cars normally. After the save was
-upgraded, the stuck cars that were called and switched out went back into garages, and registering and selling worked again. The new
+no garage, and once the game's five places for such cars and the cars in use were full, registering stopped working. With the mod off, the same save parked its cars normally. After the save was
+upgraded, the stuck cars that were called and switched out went back into garages, and registering and selling worked again. A second broken save,
+repaired with Fix My Saves, did the same (selling wasn't tried there). The new
 installer order and Fix My Saves ran in stand-in launcher folders with made-up saves.
 
 1.1.4: the other launchers, linked and write-protected mods folders, a game on a drive that is gone, dropped folders with special characters
@@ -231,6 +232,8 @@ vicerpf-modloader 0.2 serves them to the game as loose files under the story pac
 `data/garages.json` holds the garages and their recorded spots.
 
 ## Contributing: more garages
+
+Working on the mod? Read [DEVELOPMENT.md](DEVELOPMENT.md) first.
 
 `dev/recorder` is the ViceHook Lua mod the spots were recorded with (ViceHook 0.9.1 or newer; copy its `mod` folder to
 `scripts\twocar` next to `ViceMenu.asi`). In a garage, park a car where car 1 should go and use **Record car #1 spot**,
