@@ -3,7 +3,7 @@
 Turns 11 one-car garages into the game's own two-car garages. It edits two small game data files and one value per owned garage in
 story saves. No code of this mod runs while the game runs. What players see, install options and history: [README](README.md).
 
-State: 1.1.6, for game build 1.0.2.1. What was never tested is under "Known limits".
+State: 1.1.7, for game build 1.0.2.1. What was never tested is under "Known limits".
 
 ## The one rule: saves first, mod files last
 
@@ -145,6 +145,10 @@ made-up saves. It isn't public because it holds game archives. If you change the
 - [ ] A launcher whose data folder has both `7952987A\saves` and `saves`: both are upgraded. `-NoAutoDetect` with `-SavesFolder`: only that one
 - [ ] `loose` as a link to another folder. A `vicerpf_mods.dll.before-twocar` that isn't ours: left alone. A read-only loader
 - [ ] Both `installed.json` and its `.bak` damaged: the uninstaller says so and stops
+- [ ] larp-more-better's `lmb.toml`: Clean Session on and off, `LARP_NO_MODS`, `LARP_DATA_DIR` (both kinds of quotes, single backslashes, relative, empty, any case, a folder that isn't there), a damaged or locked file.
+      The same when only its mods folder is given, or is known from an earlier install.
+      Its folder not found while `%LOCALAPPDATA%\larp-more-better` exists. No saves of its own beside larp's in AppData
+- [ ] The end of the install: "Done" names only folders that can work. Every reason for "NOT ready yet", alone and beside a good folder
 - [ ] Uninstall after each: over 1.1.1, by hand, helper folder gone, unplugged drive, run twice, the player's old loader put back
 
 In-game checklist before a release that changes the archives, the save step or the loader (copies of saves only):
@@ -170,7 +174,12 @@ files, so the uninstaller also knows about half-done installs. In a mods folder:
 - larp-more-better: the official loader starts but doesn't hook the game there. The bundled one does
   ([pull request 1](https://github.com/0x000NULL/vicerpf-modloader/pull/1)). When a release has the fix: pin that one, let the installer replace the
   bundled hash, and delete `loader/`.
+- larp-more-better reads mods from `mods`, `bin\mods` and `%LOCALAPPDATA%\larp\mods`, in that order, and loads only the first file of each name. Its
+  saves are in `data` beside it, unless `[overrides] LARP_DATA_DIR` in `lmb.toml` says otherwise. `[mods] clean_launch = true` means it loads no
+  mods. The installer reads that file and never writes it. Don't put the bundled loader into `%LOCALAPPDATA%\larp\mods` "to be safe": every
+  larp-more-better on the PC would then load the mod, also ones whose saves aren't upgraded.
 - VODKA can switch mods off, and a new mod profile there starts with everything off. It can't load loose files from a real drive G:.
+  larp-more-better can't from G: or T: (both from the launchers' code, not tried).
 - For two mods with the same archive, the loose folder whose name comes first wins. The installer warns about it.
 
 Measured in larp-more-better: 1.9 to 2.0 microseconds a file read (1.8 to 1.9 without the loader's hooks), nothing per frame. The mod takes about

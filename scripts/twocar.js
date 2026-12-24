@@ -315,7 +315,7 @@ function saves(coreDir, root, garagesFile, write) {
     } catch (e) { }
     try {
       const text = entry.text, rows = mainRows(text);
-      const changes = [];
+      const changes = [], already = [];
       for (const [pid, name] of ids) {
         const prop = rows.find(r => r.item === pid && r.slot === 0xe99f1e83);
         if (!prop) continue;                                // not owned in this save
@@ -323,9 +323,10 @@ function saves(coreDir, root, garagesFile, write) {
         const gar = cont.flatMap(k => rows.filter(r => r.pguid === k.guid && r.slot === 0x48c26615));
         if (gar.length !== 1) { console.log('  ' + slot + ': ' + name + ' has an unexpected layout, left alone'); problems++; continue; }
         if (gar[0].item === GARAGE_01) changes.push({row: gar[0].pos, raw: gar[0].raw, name});
-        else if (gar[0].item !== GARAGE_02) { console.log('  ' + slot + ': ' + name + ' holds an unknown garage item, left alone'); problems++; }
+        else if (gar[0].item === GARAGE_02) already.push(name);
+        else { console.log('  ' + slot + ': ' + name + ' holds an unknown garage item, left alone'); problems++; }
       }
-      if (!changes.length) { console.log('  ' + slot + ' (' + c.label + '): nothing to change'); continue; }
+      if (!changes.length) { console.log('  ' + slot + ' (' + c.label + '): nothing to change, ' + (already.length ? 'two-car already: ' + already.join(', ') : problems > before0 ? 'see above' : 'none of the 11 garages is owned')); continue; }
       const [s0, s1] = itemIdsSpan(text);
       const el = text.slice(s0, s1).split(',');
       if (el.length !== rows.length) throw new Error('inventory columns disagree');

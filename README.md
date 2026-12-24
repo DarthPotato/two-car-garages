@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.1.6.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.7.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -23,7 +23,7 @@ Take-Two.
 3. Double-click **Install Two-Car Garages.bat**. If Windows warns about a file from the internet, choose **Run**
    (or **More info > Run anyway**).
 4. It lists the folders it found, each labelled with its launcher. **Press Enter, type Y**, and wait a few minutes.
-   Then play as usual.
+   Then play as usual. If it says **NOT ready yet** for a folder, it also says what is left to do there.
 
 **Cars missing from your garages, or new cars that won't register?** See [Fix My Saves](#fix-my-saves).
 
@@ -126,6 +126,20 @@ mods folder. An official loader that was there is kept and put back when you uni
 [vicerpf-modloader#1](https://github.com/0x000NULL/vicerpf-modloader/pull/1). If a virus scanner removes that file, the
 installer says so.
 
+Garages still one-car there?
+
+- **Installed with 1.1.1 or older?** Those said "installed", but their mod loader does nothing in larp-more-better. Run the newest installer.
+- **Unpacked a new version into a new folder?** It starts with its own empty mods and saves folders, so run the installer again. An update
+  into the same folder (its own updater, or the drop-in zip) keeps the mod. Did you import saves later? Run **Fix My Saves** before you
+  play them.
+- **Clean Session on?** Then it loads no mods at all. After a crash, the button **Relaunch Without Mods** turns it on, and it stays on until
+  you turn it off on the Mods page. The installer tells you if it is on.
+- **Installed another mod since?** It may have brought its own `vicerpf_mods.dll`. Run the installer again.
+- Only the [11 garages in the list](#the-garages) change, and only the ones you own.
+
+If none of that is it, open an issue with a picture of the installer's window, and `vicerpf_mods.log` from larp-more-better's mods folder after one
+start of the game. Folder paths in them can show your Windows user name: cover it if you don't want it public.
+
 ## Uninstall
 
 Close the game and double-click **Uninstall Two-Car Garages.bat**. It removes the mod from every folder it was
@@ -201,6 +215,9 @@ upgraded, the stuck cars that were called and switched out went back into garage
 repaired with Fix My Saves, did the same (selling wasn't tried there). The new
 installer order and Fix My Saves ran in stand-in launcher folders with made-up saves.
 
+1.1.7 changes only the installer and what it says. It ran in stand-in launcher folders with made-up saves, next to 1.1.6 on the same
+cases. It was not started in the game again: the files it installs are the same.
+
 1.1.6 changes only the installer, the uninstaller and Fix My Saves. They ran in stand-in launcher folders with made-up saves, next to 1.1.5
 on the same cases. It was not started in the game again: the files it installs are the same.
 
@@ -247,6 +264,11 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.7:** the installer says "Done" only for the folders where the mod can work, and lists them. For any other folder it says **NOT
+  ready yet** and why: mod loader switched off, unknown or taken by a virus scanner, another mod that wins, a G: or T: drive, or files you
+  still have to copy. In larp-more-better it also sees that Clean Session is on, finds saves you moved elsewhere in its settings, and warns if
+  it has no saves of its own yet. It says which garages of a save are two-car already, or that the save owns none of the 11. The mod itself is unchanged: if your garages
+  work, there is no need to update.
 - **1.1.6:** a careful look at everything that could still go wrong. An update now also covers folders you added by hand last time. The
   installer names a launcher whose saves it didn't find, saves in an older layout, and a `-SavesFolder` that isn't there, instead of just
   saying Done. If another program (cloud sync, say) writes to a save during the upgrade, that save is left alone and nothing is thrown
