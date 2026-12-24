@@ -170,8 +170,9 @@ Measured in larp-more-better: 1.9 to 2.0 microseconds a file read (1.8 to 1.9 wi
 
 - **Sold cars that come back: open, never reproduced.** In tests on copies, a sold car was gone from the car list, the car records and the
   tracking list, and had not returned one save later. If someone reports it, compare the car's guid and serial before and after.
-- The tracking list can name a car that isn't in the car list (for example an impounded one). The cause is unknown. The tools leave that list
-  alone. The one time we loaded such a save, the game had dropped the entry by its first save.
+- The tracking entry `0x39F9D084` can name a car that isn't in the car list. That is normal: its list `0x464DEF97` (`AmbientVehicleSaveData`) holds
+  cars the player took but doesn't own. In tests, newly registered cars were there first and in the car list a few saves later. The
+  game drops the others by itself. The tools leave that list alone.
 - A garage bought after installing: seen as `garage_02` in one save, but we never bought one ourselves in a test.
 - Never tested: the launchers the README calls "not tried".
 - The upgrade can't cover saves restored later or older `vN` folders. Hence Fix My Saves.
