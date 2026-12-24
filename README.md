@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.1.7.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.8.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -27,6 +27,8 @@ Take-Two.
 
 **Cars missing from your garages, or new cars that won't register?** See [Fix My Saves](#fix-my-saves).
 
+**Garages still one-car, or not sure it's on?** Double-click **Check My Setup.bat**. It [changes nothing and tells you](#check-my-setup) what's wrong.
+
 **Your launcher isn't listed?** Drag its folder (the one with `vodka.exe`, `larp.exe` or the like) onto **Install Two-Car
 Garages.bat**, or into its window when it asks. **By hand:** type **M** there, and it makes a folder **Copy into your mods
 folder** next to itself; copy what's in it into your launcher's mods folder. (It's built from your own game files, so it
@@ -36,22 +38,41 @@ Details, options and uninstalling are below.
 
 ## Fix My Saves
 
-The mod and your saves have to match. If the mod is on but a save was never upgraded, the game parks cars in a second spot that the
-save doesn't have. Each time you switch cars, the one you leave ends up in no garage. After a few of those, new cars can't be registered
-even though the game shows free spots.
+The mod and your saves have to match:
 
-This can happen if an earlier version installed the mod without finding your saves, if you copied the mod in by hand, or if you load a
-save that you downloaded, restored or brought from another PC.
+- **The mod is on, but a save was never upgraded:** the game parks cars in a second spot that the save doesn't have. Each time you switch
+  cars, the one you leave ends up in no garage. After a few of those, new cars can't be registered even though the game shows free spots.
+- **A save is upgraded, but the mod isn't on:** the game shows one car in each garage, says your garages are full and takes no new cars.
+
+This can happen if an earlier version installed the mod without finding your saves, if you copied the mod in by hand, if you start the
+game from another folder than the one the mod is in, or if you load a save that you downloaded, restored or brought from another PC.
 
 1. Close the game and its launcher.
 2. Double-click **Fix My Saves.bat**. It lists the saves folders it found. If yours isn't there, drag it (or your launcher's folder) into
-   the window. It backs everything up first, and tells you if a save has cars in no garage.
-3. Load your save. With ScooterBros, call each car that's missing from your garages, then call another car. The one you leave goes into a
-   free garage spot.
-4. Save.
+   the window. If the mod isn't working in one of your launchers, it says so: press Enter to install it there too.
+3. It backs everything up and upgrades the garages you own.
+4. If it says some cars are **in no garage**, there is one more thing to do in the game. Load that save, open ScooterBros and call a car
+   that it shows as **active**, not a parked one. Get in, then call the next active one. The one you leave goes into a free garage spot. Do
+   that until you have called each active one, then save. (All garages full? Sell a car or buy a garage first.)
+
+**"Couldn't deliver your vehicle", and the camera looks up at the sky?** That is step 4. The game has 5 places for cars in use, for Jason and
+Lucia together. Cars in no garage take them up. When all 5 are taken, a parked car can't be delivered and a new one can't be registered,
+and buying a garage doesn't help. The active cars still come, because they have a place already.
 
 It only changes the newest version of each save. Installing the mod does the same, so you don't need both. A car the game never added
 to your cars can't be brought back.
+
+## Check My Setup
+
+**Check My Setup.bat** only looks; it changes no mod, no save and nothing of the game. It shows:
+
+- each launcher it found, whether the mod is working there and, if not, why;
+- when the game was last started with the mod loader from that folder, by which program, and whether the game took this mod's files;
+- each story save: how many garages are two-car, which aren't yet, and how many cars are in no garage;
+- what to do about it.
+
+Is the launcher you play with missing from the list? Drag its folder onto Check My Setup.bat. The same text goes into **My setup
+report.txt** next to it, to send when you ask for help. Your Windows user name is left out. Folder names are in it, so have a look first.
 
 ## The garages
 
@@ -115,7 +136,7 @@ What the installer does, in order:
 
 Options for the command line (`scripts\install.ps1`): `-DryRun` (build and check everything, but change no mods folder
 and no save),
-`-GameDir`, `-ModsFolder a,b`, `-SavesFolder a,b`, `-Folder <launcher folder>` (what drag and drop uses), `-Manual` (the folder to copy by hand), `-NoAutoDetect`, `-SkipSaves`, `-SavesOnly` (what Fix My Saves does),
+`-GameDir`, `-ModsFolder a,b`, `-SavesFolder a,b`, `-Folder <launcher folder>` (what drag and drop uses), `-Manual` (the folder to copy by hand), `-NoAutoDetect`, `-SkipSaves`, `-SavesOnly` (what Fix My Saves does), `-Check` (what Check My Setup does),
 `-Yes` (no questions; it then stops if a save can't be upgraded or none is found. Add `-SkipSaves` if you haven't played yet).
 
 ## larp-more-better
@@ -126,7 +147,8 @@ mods folder. An official loader that was there is kept and put back when you uni
 [vicerpf-modloader#1](https://github.com/0x000NULL/vicerpf-modloader/pull/1). If a virus scanner removes that file, the
 installer says so.
 
-Garages still one-car there?
+Garages still one-car there? Run **Check My Setup.bat** first. If the larp-more-better you start isn't in its list, drag that folder onto it,
+then onto the installer.
 
 - **Installed with 1.1.1 or older?** Those said "installed", but their mod loader does nothing in larp-more-better. Run the newest installer.
 - **Unpacked a new version into a new folder?** It starts with its own empty mods and saves folders, so run the installer again. An update
@@ -137,17 +159,18 @@ Garages still one-car there?
 - **Installed another mod since?** It may have brought its own `vicerpf_mods.dll`. Run the installer again.
 - Only the [11 garages in the list](#the-garages) change, and only the ones you own.
 
-If none of that is it, open an issue with a picture of the installer's window, and `vicerpf_mods.log` from larp-more-better's mods folder after one
-start of the game. Folder paths in them can show your Windows user name: cover it if you don't want it public.
+If none of that is it, open an issue with `My setup report.txt`, and `vicerpf_mods.log` from larp-more-better's mods folder after one
+start of the game. Folder paths in the log can show your Windows user name: cover it if you don't want it public.
 
 ## Uninstall
 
 Close the game and double-click **Uninstall Two-Car Garages.bat**. It removes the mod from every folder it was
 installed into (and the mod loader, if the installer added it and nothing else uses it).
 
-Your saves aren't changed. A garage that holds two cars will show only one without the mod, but the second car is
-**not lost**: it stays registered, and when you take it out it becomes your personal car like any other. If you want
-it parked somewhere specific, drive it out before uninstalling.
+Your saves stay upgraded. A garage that holds two cars will show only one without the mod, but the second car is
+**not lost**: it stays registered, and when you take it out it becomes your personal car like any other. The game does count it as one too
+many, though, so it may say your garages are full and take no new cars. To play on without the mod, sell or move cars until each of those
+garages holds one, or go back to a save backup from before the mod.
 
 If you copied the mod into a mods folder by hand, take it out there by hand too: delete `loose\twocar-garages`, and `vicerpf_mods.dll` if no
 other mod needs it.
@@ -215,6 +238,10 @@ upgraded, the stuck cars that were called and switched out went back into garage
 repaired with Fix My Saves, did the same (selling wasn't tried there). The new
 installer order and Fix My Saves ran in stand-in launcher folders with made-up saves.
 
+1.1.8, in the game on VODKA with copies of a broken save where all 5 places were taken: parked cars could not be delivered. After Fix My Saves
+and calling the active cars one after another, each one left went into a garage, parked cars came again, and every car was still there. The mod's
+own files are the same. The installer, Fix My Saves and Check My Setup ran in stand-in launcher folders with made-up saves.
+
 1.1.7 changes only the installer and what it says. It ran in stand-in launcher folders with made-up saves, next to 1.1.6 on the same
 cases. It was not started in the game again: the files it installs are the same.
 
@@ -264,6 +291,14 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.8:** the save fix checks both halves, and a new setup check. The two mod files are unchanged.
+  - **Fix My Saves** also checks that the mod is on. If it isn't, it says so and offers to install it. Upgraded saves without the mod show
+    full garages and take no new cars.
+  - It says which cars to call, and in which order, when the game says it can't deliver your vehicle. The cause is known now: cars in no
+    garage take up the game's 5 places for cars in use.
+  - New: **Check My Setup.bat** shows what is on, what isn't and why, and writes a short report you can send. It changes nothing.
+  - The installer finds launchers in more places: ones that were started on this PC before, and ones you have a shortcut to.
+  - The uninstaller says what an upgraded save does without the mod.
 - **1.1.7:** the installer says "Done" only for the folders where the mod can work, and lists them. For any other folder it says **NOT
   ready yet** and why: mod loader switched off, unknown or taken by a virus scanner, another mod that wins, a G: or T: drive, or files you
   still have to copy. In larp-more-better it also sees that Clean Session is on, finds saves you moved elsewhere in its settings, and warns if

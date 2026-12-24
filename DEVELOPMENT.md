@@ -3,7 +3,7 @@
 Turns 11 one-car garages into the game's own two-car garages. It edits two small game data files and one value per owned garage in
 story saves. No code of this mod runs while the game runs. What players see, install options and history: [README](README.md).
 
-State: 1.1.7, for game build 1.0.2.1. What was never tested is under "Known limits".
+State: 1.1.8, for game build 1.0.2.1. What was never tested is under "Known limits".
 
 ## The one rule: saves first, mod files last
 
@@ -26,10 +26,19 @@ The broken case, step by step:
    It is not lost: ScooterBros still lists it and can deliver it.
 5. That storage has 5 places **for both characters together**, and the cars in use take places too. In the test it was full with 3 stuck
    cars plus the 2 in use. When it is full, a new registration is not stored.
+6. When it is full, **a parked car can't be delivered either**: the camera goes up to the sky, then "Sorry, we couldn't deliver your vehicle".
+   A parked car needs a place in that storage first. Seen on a player's save with 5 of 5 taken: ordinary parked cars failed, also one in
+   a garage this mod doesn't touch. A stuck car came (it has a place already), and so did a special edition car (those have a storage of their own).
+   Buying a garage changes nothing.
 
-The repair is the normal save upgrade. After it, call a stuck car, then call another: the game parks the one you leave (every one that was
-called and left, on two different saves). Registering works again too.
-So the tools never move cars themselves. They only count stuck cars and print that advice.
+The repair is the normal save upgrade, and then the player has to free the places: call a stuck car (ScooterBros shows it as active), then
+call the next. The game parks the one you leave (every one that was called and left, on two different saves). Parked cars come again and
+registering works. **Right after the upgrade the places are still full**, so the tools say this last, and Check My Setup reports it.
+
+**Don't move the stuck cars in the save.** 1.1.8 nearly did. Written with the same fields the game writes, two of three cars were
+**deleted by the game on loading**. The inventory's `Items` list (`0xABB1E011`, low 4 bits: table, the rest: row) is the load order, and every item
+must come after its parent there. That held in all 10 game-written saves we checked; the edit broke it for exactly the two cars that were lost. A
+version that also moves the list entries of the car and everything under it was never tried. The tools only count stuck cars.
 
 This is why `install.ps1` checks and upgrades every save **before** it touches a mods folder, and stops if one can't be upgraded. A stop
 halfway leaves "files off, save upgraded", which loses nothing. (If an older version's files are still on, the stop message says so.) Up to 1.1.4
@@ -39,11 +48,12 @@ the order was the other way round. Never put it back.
 
 | File | Job |
 | --- | --- |
-| `Install...bat`, `Fix My Saves.bat`, `Uninstall...bat` | Start the scripts. Pass on a dropped folder. Refuse to run from inside a zip |
+| `Install...bat`, `Fix My Saves.bat`, `Check My Setup.bat`, `Uninstall...bat` | Start the scripts. Pass on a dropped folder. Refuse to run from inside a zip |
 | `scripts/common.ps1` | Version, pinned tools and hashes, downloads, launcher search, link resolving, lock, install record |
-| `scripts/install.ps1` | The whole install. `-SavesOnly` is Fix My Saves |
+| `scripts/install.ps1` | The whole install. `-SavesOnly` is Fix My Saves: it also looks if the mod is on (`Get-ModProblems`) and can go on to the full install. `-Check` is Check My Setup |
+| `scripts/check.ps1` | The report of Check My Setup, run by `install.ps1 -Check` once launchers and saves are found. Must change nothing |
 | `scripts/uninstall.ps1` | Undoes what the install record lists. Never changes saves |
-| `scripts/twocar.js` | Node helper: builds the edit, checks the save core, upgrades and recovers saves |
+| `scripts/twocar.js` | Node helper: builds the edit, checks the save core, upgrades and recovers saves. `look` only reads, for the report |
 | `data/garages.json` | The 11 garages: property id, catalog template, both spots. Its `version` field is not used by anything |
 | `loader/` | Mod loader 0.2.1 plus the larp-more-better fix, with licences |
 | `dev/tests/save-writing.js` | Offline tests of save writing and recovery |
@@ -74,9 +84,10 @@ doesn't scan the whole game for names. The loader serves the result from `mods\l
 - `writeSave` keeps the old files and a marker with the hashes of old and new files, then renames. `recover` uses that marker after a power
   cut. It never touches files it doesn't know, such as a save played since. One known and one unknown file: it stops (exit 3) and keeps
   the marker and both old files. The same if another program writes to the save during the upgrade.
-- `carsInNoGarage` counts cars in the personal storage with no property, spot or impound entry that are not in the tracking entry
-  `0x39F9D084`. It is a report only. It doesn't look at special edition cars, which are kept in a storage of their own
-  (`vehicle_storage_exclusive`). They get stuck and are repaired in the same way.
+- `countCars` counts all cars, the places taken in the personal storage, and cars in no garage: no property, spot or impound entry, with a
+  car record, and not in the tracking entry `0x39F9D084`. Special edition cars are kept in a storage of their own
+  (`vehicle_storage_exclusive`) and take none of the 5 places, but can end up in no garage too. It is a report only.
+- With `TWOCAR_NOTE` set to a file, `saves --write` puts its advice for stuck cars there, and the installer shows it last.
 
 **Exit codes of `twocar.js`**
 
@@ -221,7 +232,7 @@ Measured in larp-more-better: 1.9 to 2.0 microseconds a file read (1.8 to 1.9 wi
 2. Run the tests, a dry run, and the checklists that apply.
 3. Zip with the maintainer's packaging script. It takes the version from `common.ps1`, puts Windows line endings in `.bat` and `.ps1`, refuses
    anything but plain ASCII in those two and the maintainer's Windows user name in any file, and writes a `.sha256`.
-   By hand: a `TwoCarGarages/` folder with the three `.bat` files, `LICENSE`, `README.md`, `data/`, `loader/` and `scripts/`. **Never** `dev/`, game files, built archives, saves or the save core.
+   By hand: a `TwoCarGarages/` folder with the four `.bat` files, `LICENSE`, `README.md`, `data/`, `loader/` and `scripts/`. **Never** `dev/`, game files, built archives, saves or the save core.
 4. Unzip it and run it once from there. Tag `vX.Y.Z` and attach the zip and its `.sha256`.
 
 To add a garage: record both spots with the recorder (its `mod` folder goes to `scripts\twocar` beside `ViceMenu.asi`), add it to `data/garages.json` (headings there run from -pi to pi, the recorder writes 0 to 2 pi), and find its

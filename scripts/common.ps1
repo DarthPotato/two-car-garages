@@ -4,7 +4,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ModName = 'twocar-garages'
-$ModVersion = '1.1.7'
+$ModVersion = '1.1.8'
 $App = Join-Path $env:LOCALAPPDATA 'TwoCarGarages'          # tools, the built mod, save backups, the install record
 $Record = Join-Path $App 'installed.json'
 $ArchiveRel = 'rpf\pack\story000\story000.rpf'              # 1.0.x: the rebuilt 20 GB archive, under a mods folder
@@ -86,6 +86,8 @@ function Enter-Lock {
 # loader (1.1.2 may have written them again under its own version). Unknown for 1.0.x.
 # One of the official loaders? The installer only ever puts those aside.
 function Test-Official($hash) { return $hash -eq $LoaderSha256 -or $OlderLoaders.ContainsKey([string]$hash) -or $NewerLoaders.ContainsKey([string]$hash) }
+# A file's SHA-256, or '' if it can't be read (a virus scanner or another program holds it).
+function Get-Sha($f) { try { (Get-FileHash -LiteralPath $f -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() } catch { '' } }
 # Written beside its place and moved in, so there is never half a file.
 function Copy-Whole($from, $to) {
   $new = "$to.twocar-new"
@@ -174,6 +176,12 @@ function Get-Loader {
   return $dll
 }
 
+# Only looks for one that is here already: nothing if there is none.
+function Find-Node {
+  try { $p = Get-Command node -ErrorAction Stop; if ([int](((& $p.Source --version) -replace '^v', '').Split('.')[0]) -ge 18) { return $p.Source } } catch { }
+  $e = Get-ChildItem -LiteralPath (Join-Path $App "tools\node-$NodeVersion") -Recurse -Filter node.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($e) { return $e.FullName }
+}
 function Get-Node {
   $onPath = Get-Command node -ErrorAction SilentlyContinue
   if ($onPath) {
@@ -238,8 +246,31 @@ $OtherExes = @{
 }
 $script:Programs = $null
 function Find-Programs {
-  if ($null -eq $script:Programs) { $script:Programs = @(Search-Programs (@('game_scarlett_master.exe') + $LauncherExes + @($OtherExes.Keys)) 6) }
+  if ($null -eq $script:Programs) {
+    $script:Programs = @(Search-Programs (@('game_scarlett_master.exe') + $LauncherExes + @($OtherExes.Keys)) 6)
+    # the ones that were started on this PC, wherever they are: the search above doesn't go everywhere
+    $have = @{}; foreach ($p in $script:Programs) { $have["$($p.Folder)\$($p.Name)".ToLower()] = $true }
+    $script:Programs += @(foreach ($f in @(Get-StartedPrograms)) {
+      try {
+        if ($f -notmatch '^[A-Za-z]:\\') { continue }
+        $n = Split-Path $f -Leaf; $d = Split-Path $f
+        if ($n -like 'larp-*.exe' -and (Split-Path $d -Leaf) -ieq 'bin') { $n = 'larp-launcher.exe'; $d = Split-Path $d }   # larp-more-better's game, bin\larp-znver5.exe and the like
+        if (($LauncherExes -notcontains $n -and -not $OtherExes.ContainsKey($n)) -or $have["$d\$n".ToLower()] -or -not [IO.File]::Exists([IO.Path]::Combine($d, $n))) { continue }
+        $have["$d\$n".ToLower()] = $true; [pscustomobject]@{ Name = $n; Folder = $d.TrimEnd('\') }
+      } catch { }
+    })
+  }
   $script:Programs
+}
+# Programs this PC knows were started or pinned: Windows' own list of program names it has shown, and shortcuts on the desktop,
+# in the Start menu and on the taskbar. Only read. Nothing there or not readable: nothing.
+function Get-StartedPrograms {
+  try { foreach ($n in (Get-Item -LiteralPath 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache' -ErrorAction Stop).GetValueNames()) { if ($n -match '^(.+\.exe)\.FriendlyAppName$') { $Matches[1] } } } catch { }
+  try {
+    $ws = New-Object -ComObject WScript.Shell
+    $where = @(@('Desktop', 'CommonDesktopDirectory', 'Programs', 'CommonPrograms') | ForEach-Object { [Environment]::GetFolderPath($_) }) + $(if ($env:APPDATA) { Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar' })
+    foreach ($w in $where) { if ($w -and [IO.Directory]::Exists($w)) { foreach ($l in @(Get-ChildItem -LiteralPath $w -Filter *.lnk -File -Recurse -ErrorAction SilentlyContinue)) { try { $ws.CreateShortcut($l.FullName).TargetPath } catch { } } } }
+  } catch { }
 }
 # Where AmericasLauncher and VILauncher put the launchers they build or install: deeper in AppData than the search goes, or
 # in a folder that their settings name.

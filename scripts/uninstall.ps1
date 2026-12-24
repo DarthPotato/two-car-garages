@@ -82,4 +82,7 @@ elseif ($missing.Count) { Write-Warn 'Two-Car Garages is removed, except from th
 else { Write-Host 'Two-Car Garages is removed. Your save backups are still in:' -ForegroundColor Green }
 Write-Host "   $(Join-Path $App 'save-backups')"
 if ($byHand) { Write-Warn "You copied the mod into a mods folder yourself. Take it out there too: delete loose\twocar-garages, and vicerpf_mods.dll if no other mod needs it." }
+Write-Host 'Your saves stay upgraded. Without the mod the game shows one car in each of those garages and counts the second one as'
+Write-Host 'too many: it may say your garages are full and take no new cars. The second cars are not lost, you can still call them.'
+Write-Host 'To play on without the mod, sell or move cars until each of those garages has one, or go back to a save backup from before it.'
 if ($failed.Count) { exit 1 }

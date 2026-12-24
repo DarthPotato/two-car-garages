@@ -1,7 +1,9 @@
 # Two-Car Garages installer. Run "Install Two-Car Garages.bat", or:
 #   powershell -ExecutionPolicy Bypass -File install.ps1 [-GameDir <folder>] [-ModsFolder <folder>,...]
-#     [-SavesFolder <folder>,...] [-Folder <launcher folder>] [-Dropped] [-Manual] [-NoAutoDetect] [-SkipSaves] [-SavesOnly] [-DryRun] [-Yes]
-# "Fix My Saves.bat" is this script with -SavesOnly: it upgrades the saves and leaves the mods folders and the game alone.
+#     [-SavesFolder <folder>,...] [-Folder <launcher folder>] [-Dropped] [-Manual] [-NoAutoDetect] [-SkipSaves] [-SavesOnly] [-Check] [-DryRun] [-Yes]
+# "Fix My Saves.bat" is this script with -SavesOnly: it upgrades the saves and leaves the mods folders and the game alone,
+# unless the mod is missing somewhere and you say it may be installed too.
+# "Check My Setup.bat" is this script with -Check: it only looks, and writes what it sees to a text file.
 param(
   [string]$GameDir,
   [string[]]$ModsFolder = @(),
@@ -12,6 +14,7 @@ param(
   [switch]$NoAutoDetect,
   [switch]$SkipSaves,
   [switch]$SavesOnly,
+  [switch]$Check,
   [switch]$DryRun,
   [switch]$Yes
 )
@@ -22,28 +25,31 @@ $Helper = Join-Path $PSScriptRoot 'twocar.js'
 # Something was dropped onto the .bat. Windows puts quotes around it only when it has a space, so cmd splits a path with
 # an & or a comma in it: the whole command line still has it.
 if ($Dropped) {
-  $tries = @(); if ("$env:TWOCAR_LINE" -match '(?i)(?:Install Two-Car Garages|Fix My Saves)\.bat"?\s+(.+)$') { $t = $Matches[1].Trim(); $tries += $t, ($t -replace '"$', '') }
+  $tries = @(); if ("$env:TWOCAR_LINE" -match '(?i)(?:Install Two-Car Garages|Fix My Saves|Check My Setup)\.bat"?\s+(.+)$') { $t = $Matches[1].Trim(); $tries += $t, ($t -replace '"$', '') }
   $tries += "$env:TWOCAR_ARGS"
   foreach ($t in $tries) { $t = $t.Trim('"', ' '); if ($t -and $t.IndexOfAny([IO.Path]::GetInvalidPathChars()) -lt 0 -and (Test-Path -LiteralPath $t)) { $Folder = $t; break } }
   if (-not $Folder) { Write-Host 'What you dropped could not be read. You can drag it into this window in a moment.' -ForegroundColor Yellow }
 }
+if ($Check) { $SavesOnly = $true; $Yes = $true; $DryRun = $true }     # finds everything as Fix My Saves does, then ends in the report
 if ($SavesOnly -and $SkipSaves) { Stop-Install '-SavesOnly and -SkipSaves together leave nothing to do.' }
 Enter-Lock
 $garageList = (Get-Content -LiteralPath $Garages -Raw | ConvertFrom-Json).garages
 
-if ($SavesOnly) { Write-Host "Two-Car Garages ${ModVersion}, save fixer: gets your saves ready for the mod. Every save is backed up first." }
+if ($Check) { Write-Host "Two-Car Garages ${ModVersion}, setup check: only looks, changes nothing." }
+elseif ($SavesOnly) { Write-Host "Two-Car Garages ${ModVersion}, save fixer: gets your saves ready for the mod. Every save is backed up first." }
 else { Write-Host "Two-Car Garages ${ModVersion}: makes $($garageList.Count) one-car garages hold two cars (GTA VI 1.0.2.1, story mode)." }
-if ($DryRun) { Write-Warn 'Dry run: downloads its tools, builds and checks everything; changes no mods folder and no save.' } else { Assert-GameClosed }
+if ($Check) { } elseif ($DryRun) { Write-Warn 'Dry run: downloads its tools, builds and checks everything; changes no mods folder and no save.' } else { Assert-GameClosed }
 
 # ---- 1. the game ---------------------------------------------------------------------------------------------
-if (-not $SavesOnly) {
-Write-Step 'Game folder'
-$game = Find-GameDir $GameDir
-if (-not $game -or -not (Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe'))) { Stop-Install 'no game folder (the one with game_scarlett_master.exe).' }
-$story = Join-Path $game 'pack\story000\story000.rpf'
-if (-not (Test-Path -LiteralPath $story)) { Stop-Install "no pack\story000\story000.rpf in $game." }
-Write-Ok $game
+function Set-Game {
+  Write-Step 'Game folder'
+  $script:game = Find-GameDir $GameDir
+  if (-not $game -or -not (Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe'))) { Stop-Install 'no game folder (the one with game_scarlett_master.exe).' }
+  $script:story = Join-Path $game 'pack\story000\story000.rpf'
+  if (-not (Test-Path -LiteralPath $story)) { Stop-Install "no pack\story000\story000.rpf in $game." }
+  Write-Ok $game
 }
+if (-not $SavesOnly) { Set-Game }
 
 # ---- 2. where to install -------------------------------------------------------------------------------------
 Write-Step 'Finding your launchers'
@@ -256,6 +262,37 @@ function Get-LmbMissing($m) {
   $real = (Resolve-RealPath $d) + '\'
   if (-not ($saves | Where-Object { "$_\".StartsWith($real, [StringComparison]::OrdinalIgnoreCase) })) { return $d }
 }
+# Can the mod work in this mods folder as it is now? Nothing: yes. Otherwise what is wrong. Only looks.
+# larp packages and larp-more-better take vicerpf_mods.dll from the first of three folders that has one, and that loader reads the loose folder beside itself.
+function Get-Effective($m) {
+  $top = Split-Path $m; $larpHomeMods = Join-Path $larpHome 'mods'
+  $in = if ($lmbDirs[$m.ToLower()] -or (Test-Lmb $m)) { @($m, (Join-Path $top 'bin\mods'), $larpHomeMods) }
+  elseif ("$($labels[$m.ToLower()])" -like '*larp package*') { @($(if (Test-Path -LiteralPath (Join-Path $top 'larp.exe')) { if (Split-Path $top) { Join-Path (Split-Path $top) 'mods' } }), $m, (Join-Path $top 'bin\mods'), $larpHomeMods) }
+  foreach ($d in @($in)) { if ($d -and (Test-Path -LiteralPath (Join-Path $d 'vicerpf_mods.dll'))) { return $d } }
+  return $m
+}
+# A build of the loader this mod doesn't know may be fine (a newer one, say): a remark, not a problem.
+function Test-UnknownLoader($m) { $h = Get-Sha (Join-Path (Get-Effective $m) 'vicerpf_mods.dll'); return [bool]($h -and $h -ne $LmbLoaderSha256 -and -not (Test-Official $h)) }
+function Get-ModProblems($m) {
+  $e = Get-Effective $m; $lmb = [bool]($lmbDirs[$m.ToLower()] -or (Test-Lmb $m))
+  if ((Test-Path -LiteralPath (Join-Path $e $ArchiveRel)) -and -not (Test-Path -LiteralPath (Join-Path $e $LooseRel))) { return 'only a rebuilt story000.rpf is there: version 1.0.x of this mod, which needs an update, or another mod' }
+  $gone = @($LooseFiles | Where-Object { $f = Join-Path (Join-Path $e $LooseRel) $_; -not (Test-Path -LiteralPath $f) -or (Get-Item -LiteralPath $f).Length -lt 1000 })
+  if ($gone.Count -eq $LooseFiles.Count) { "the mod's files are not there" } elseif ($gone.Count) { "one of the mod's two files is missing: $(Split-Path $gone[0] -Leaf)" }
+  $dll = Join-Path $e 'vicerpf_mods.dll'
+  if (-not (Test-Path -LiteralPath $dll)) {
+    if (@('disabled', 'off') | Where-Object { Test-Path -LiteralPath "$dll.$_" }) { "the mod loader (vicerpf_mods.dll) is switched off: switch it on in your launcher's mods page" } else { 'the mod loader (vicerpf_mods.dll) is not there' }
+  } else {
+    $h = Get-Sha $dll
+    if (-not $h) { "the mod loader (vicerpf_mods.dll) can't be read: a virus scanner or another program may be blocking it" }
+    elseif ($h -ne $LmbLoaderSha256 -and (Test-Official $h)) { if ($lmb) { "the mod loader there doesn't work in larp-more-better" } elseif (@('v0.1.0', 'v0.1.1') -contains $OlderLoaders[$h]) { 'the mod loader there is too old' } }
+  }
+  if ($lmbOff[$m.ToLower()]) { $lmbOff[$m.ToLower()] }
+  if (($m -match '^[GT]:\\' -and $lmb) -or ($m -like 'G:\*' -and $labels[$m.ToLower()] -like '*VODKA*')) { "the game can't load the mod's files from a drive with this letter" }
+  $loose = Join-Path $e 'loose'   # tested first: on a drive that isn't there, Get-ChildItem doesn't know -Directory and stops the script
+  foreach ($o in @(if (Test-Path -LiteralPath $loose) { Get-ChildItem -LiteralPath $loose -Directory -ErrorAction SilentlyContinue })) {
+    if ([string]::CompareOrdinal($o.Name.ToLower(), $ModName) -lt 0 -and ($LooseFiles | Where-Object { Test-Path -LiteralPath (Join-Path $o.FullName $_) })) { "the mod '$($o.Name)' changes the same game files, and the game takes that one" }
+  }
+}
 function Show-Plan {
   Write-Host ''
   if (-not $SavesOnly) { Write-Host 'The mod goes into these mods folders:' }
@@ -268,6 +305,7 @@ function Show-Plan {
   # its launcher makes this folder on first use
   if (-not $NoAutoDetect -and -not $lmbDirs.Count -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'larp-more-better'))) { Write-Warn 'larp-more-better was used on this PC, but its folder was not found. If you play it, add that folder too (the one with larp-launcher.exe).' }
 }
+if ($Check) { . (Join-Path $PSScriptRoot 'check.ps1'); exit 0 }
 Show-Plan
 if (-not $SavesOnly) { foreach ($n in $noMods.Keys) { Write-Warn "$n was found in $($noMods[$n]), but it has no mods folder. If it can load mods, make a folder called mods there and run this again." } }
 if (-not $SavesOnly -and -not $NoAutoDetect -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Leonida'))) { Write-Note "Mandy (Leonida) can't load this mod: it only takes mods made for it." }
@@ -300,8 +338,28 @@ if (-not $Yes) {
 }
 if ($SavesOnly) {
   if (-not $saves.Count) { Stop-Install "no saves folder was found. Drop your launcher's folder, or its saves folder, onto Fix My Saves.bat." }
-  if (-not $Yes -and (Read-Host 'Back up and fix these saves now? (Y/N)') -notmatch '^[Yy]') { Write-Host 'Cancelled: nothing was changed.'; exit 0 }
-} else {
+  # Upgraded saves without the mod are no good either: the game then sees garages that are full, and refuses new cars.
+  $off = @($mods | Where-Object { $_ -ine $byHand -and @(Get-ModProblems $_).Count })
+  if ($off.Count) {
+    Write-Host ''
+    Write-Warn "The mod is NOT working in:"
+    foreach ($m in $off) { Write-Warn "   $m   [$($labels[$m.ToLower()])]"; Get-ModProblems $m | ForEach-Object { Write-Warn "      $_" } }
+    Write-Warn 'If you play there, fixed saves are not enough: without the mod the game says your garages are full and takes no new cars.'
+    if (-not $Yes -and -not $DryRun -and (Read-Host 'Install the mod there too, along with fixing your saves? Press Enter for yes, or type N for just the saves') -notmatch '^\s*[Nn]') {
+      $g = Find-GameDir $GameDir
+      if (-not (Test-GameDir $g)) { Write-Warn "The game's folder was not found, so the mod can't be installed now. Your saves can still be fixed." }
+      else {
+        # not where its own saves weren't found: there the mod would go in beside saves that aren't upgraded
+        $GameDir = $g; if (-not $NoAutoDetect) { Add-Saves (Join-Path $g 'data') 'beside the game (VODKA)' }
+        $wait = @(Get-WithoutSaves | Where-Object { $off -contains $_ }); foreach ($m in $wait) { $mods.Remove($m) }
+        if ($wait.Count) { Write-Warn 'Not installed there, because no saves were found for it. Run Install Two-Car Garages.bat and drag its saves folder in:'; $wait | ForEach-Object { Write-Warn "   $_" } }
+        if ($mods.Count) { $SavesOnly = $false; Set-Game; Show-Plan }
+      }
+    }
+  } elseif (-not $mods.Count) { Write-Warn "No launcher's mods folder was found, so it could not be checked that the mod is on. Fixed saves need the mod." }
+  if ($SavesOnly -and -not $Yes -and (Read-Host 'Back up and fix these saves now? (Y/N)') -notmatch '^[Yy]') { Write-Host 'Cancelled: nothing was changed.'; exit 0 }
+}
+if (-not $SavesOnly) {
 if ($mods.Count -eq 0) { Stop-Install "no launcher was found. Drop your launcher's folder (the one with vodka.exe, larp.exe or the like) onto Install Two-Car Garages.bat." }
 if ($SkipSaves -and -not $Yes -and -not $DryRun -and (Read-Host "Saves are skipped. Are the ones you play with upgraded already, or haven't you played yet? (Y/N)") -notmatch '^[Yy]') {
   Stop-Install 'run this again without -SkipSaves: it upgrades your saves first.'
@@ -360,12 +418,12 @@ Invoke-Vicerpf $vicerpf @('mod', 'pack', $mini, $miniMod, '-o', $packed, '--exe'
 $newCat = Join-Path $packed 'catalog_sp.rpf'; $newRea = Join-Path $packed 'script_data.rpf'
 if (-not (Test-Path -LiteralPath $newCat) -or -not (Test-Path -LiteralPath $newRea)) { Stop-Install 'vicerpf did not write the two archives.' }
 # 4. check: read back, they hold exactly the garage changes
-$check = Join-Path $work 'check'
-Invoke-Vicerpf $vicerpf @('convert', "$newCat/catalog_sp.zmt", '-o', $check, '--exe', $exe)
-Invoke-Vicerpf $vicerpf @('convert', "$newRea/realestate_data.zmt", '-o', $check, '--exe', $exe)
+$readBack = Join-Path $work 'check'
+Invoke-Vicerpf $vicerpf @('convert', "$newCat/catalog_sp.zmt", '-o', $readBack, '--exe', $exe)
+Invoke-Vicerpf $vicerpf @('convert', "$newRea/realestate_data.zmt", '-o', $readBack, '--exe', $exe)
 function Get-XmlData($f) { ((Get-Content -LiteralPath $f -Raw) -replace "`r", '' -replace '(?m)^\s*<!--.*-->\s*\n', '') }   # the data, without comments
 foreach ($pair in @(@('catalog_sp.zmt.xml', $editCat), @('realestate_data.zmt.xml', $editRea))) {
-  $back = @(Get-ChildItem -LiteralPath $check -Recurse -Filter $pair[0])
+  $back = @(Get-ChildItem -LiteralPath $readBack -Recurse -Filter $pair[0])
   if ($back.Count -ne 1 -or (Get-XmlData $back[0].FullName) -cne (Get-XmlData $pair[1])) {
     Stop-Install "the rebuilt $($pair[0]) does not read back as the garage changes."
   }
@@ -377,6 +435,8 @@ Write-Ok ('built and checked: two archives, {0:N1} MB' -f (((Get-Item -LiteralPa
 # With the mod's files on, a save whose garages are still garage_01 loses cars: the game picks the second spot, which such a
 # garage doesn't have, and the car you switch out of ends up in no garage (tested in the game, 2026-12-23). So every save is
 # checked first, then upgraded, and the mod's files go in last. The other way round (save upgraded, files off) loses nothing.
+# Cars in no garage: what the player has to do in the game. twocar.js writes it when there are any.
+function Show-StillToDo { if ($env:TWOCAR_NOTE -and (Test-Path -LiteralPath $env:TWOCAR_NOTE)) { Write-Host ''; Get-Content -LiteralPath $env:TWOCAR_NOTE | ForEach-Object { Write-Host $_ -ForegroundColor Yellow } } }
 # Said at every stop before the mod goes in: an earlier version may still be on.
 function Stop-BeforeMod($t, [switch]$Quiet) {
   $rec = Read-Record
@@ -386,6 +446,7 @@ function Stop-BeforeMod($t, [switch]$Quiet) {
     Write-Warn 'The mod from an earlier install is still on in:'; $on | ForEach-Object { Write-Warn "   $_" }
     Write-Warn "Don't play a save that isn't upgraded with it. Until this works, you can turn the mod off with Uninstall Two-Car Garages.bat."
   }
+  Show-StillToDo
   if ($Quiet) { Write-Host $t; exit 2 }
   Stop-Install $t
 }
@@ -410,6 +471,7 @@ if ($savesState -eq 'ok') {
     if ($code -ne 0) { Stop-BeforeMod "could not prepare the save editor core (see above), so your saves were not touched. $modState Check your internet connection and run this again." }
   }
   $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'; $n = 0
+  $env:TWOCAR_NOTE = Join-Path $App 'still-to-do.txt'; if (Test-Path -LiteralPath $env:TWOCAR_NOTE) { Remove-Item -LiteralPath $env:TWOCAR_NOTE -Force }
   $storySaves = $false; $notReady = @(); $withStory = @(); $unwritten = $false
   Write-Note 'checking every save first, about 10 seconds for each...'
   foreach ($s in $saves) {
@@ -482,10 +544,15 @@ if ($SavesOnly) {
   elseif ($savesState -eq 'ok') {
     Write-Host 'Done: the saves in these folders are ready for Two-Car Garages:' -ForegroundColor Green
     $withStory | ForEach-Object { Write-Host "   $_" }
-    Write-Host 'The mod itself is not touched. If it is not installed yet, run Install Two-Car Garages.bat.'
+    if ($off.Count) { Write-Warn 'The mod itself is still NOT working in these. Run Install Two-Car Garages.bat before you play there:'; $off | ForEach-Object { Write-Warn "   $_" } }
+    $on = @($mods | Where-Object { $off -notcontains $_ -and $_ -ine $byHand })
+    if ($on.Count) { Write-Host 'The mod is installed in:'; $on | ForEach-Object { Write-Host "   $_   [$($labels[$_.ToLower()])]" } }
+    elseif (-not $off.Count) { Write-Warn 'The mod itself was not checked. If it is not installed yet, run Install Two-Car Garages.bat.' }
+    Write-Host 'If you start the game from another folder, run this again and drag that folder in.'
   } else { Write-Warn "Finished, but some saves or garages are NOT ready: see 'left alone' above. $risk Don't play those." }
   if (-not $DryRun) { Write-Host 'Save backups are in:'; Write-Host "   $(Join-Path $App 'save-backups')" }
   Show-NoStory
+  Show-StillToDo
   if ($savesState -eq 'partly') { exit 2 }
   exit 0
 }
@@ -601,7 +668,7 @@ if (-not $DryRun) {
     $why = if ($_.Exception -is [UnauthorizedAccessException]) { 'If it is under Program Files, run the installer as administrator.' } else { 'Close the game, its launcher and anything else that uses this folder, then run this again.' }
     $failed += "$m : a file there could not be written ($($_.Exception.Message)). $why"; $failedIn += $m; Write-Warn $failed[-1]
   } }
-  if ($failed.Count -eq $mods.Count) { Stop-Install ('the mod could not be put into any mods folder: see above.' + $(if ($savesState -eq 'ok') { ' Your saves are ready for it already, so just run this again.' } else { ' Run this again.' })) }
+  if ($failed.Count -eq $mods.Count) { Show-StillToDo; Stop-Install ('the mod could not be put into any mods folder: see above.' + $(if ($savesState -eq 'ok') { ' Your saves are ready for it already, so just run this again.' } else { ' Run this again.' })) }
 }
 
 Write-Host ''
@@ -647,6 +714,7 @@ if ($savesState -eq 'ok' -or $savesState -eq 'partly') {
   Write-Host "   $(Join-Path $App 'save-backups')"
 }
 $into = ($mods | ForEach-Object { $labels[$_.ToLower()] }) -join ' '
-if ($into -match 'ReVIctory') { Write-Warn 'ReVIctory only loads mods with VICTORY_MODS=1: set it under Launch Overrides in its launcher.' }
+if ($into -cmatch 'ReVIctory') { Write-Warn 'ReVIctory only loads mods with VICTORY_MODS=1: set it under Launch Overrides in its launcher.' }
 if ($into -match 'Nerr') { Write-Warn "Nerr's larp only loads mods when 'Load local DLL and ASI mods' is on, on its Mods page." }
+Show-StillToDo
 

@@ -21,6 +21,8 @@
 //       writing anything. Exit codes: 2 some saves or garages left alone, 3 a save could not be put back after a failed
 //       write, 4 the save core is not the tested one or can't be read (no save read or written), 5 no story saves found,
 //       6 with --write: a save that could be upgraded could not be written and is as it was. Without --write it only reports. The installer backs up the whole saves folder first.
+//   node twocar.js look <core folder> <saves folder> <garages.json>
+//       Reads only: one line of JSON for each story save, for the Check My Setup report. Exit codes 0, 4 and 5 as above.
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
@@ -155,24 +157,32 @@ function mainRows(text) {
 }
 
 // Cars the save lists in no garage. With the mod on and a garage still garage_01, a car the player switches out of stays in
-// the storage for cars in use (5 places for both characters together); when that is full, new cars can't be registered. The
-// game parks such a car by itself once the garage is upgraded and the player calls it and then another one (tested in the
-// game, 2026-12-24), so this only counts them. `tracked` is the text of the part that lists the cars in use.
+// the storage for cars in use (5 places for both characters together). When that is full, new cars can't be registered, and
+// ScooterBros can't deliver a parked car either (sky camera, "couldn't deliver your vehicle"): it needs a place there first.
+// A stuck car has one, so it still comes. The game parks it by itself once the garage is upgraded and the player calls it and
+// then another one (tested in the game). Only counted here: DEVELOPMENT.md says what happened when this moved cars itself.
 const PERSONAL_STORAGE = joaat('vehicle_storage_personal');
+const EXCLUSIVE_STORAGE = joaat('vehicle_storage_exclusive');
 function joaat(s) {
   let h = 0;
   for (const c of s) { h = (h + c.charCodeAt(0)) >>> 0; h = (h + (h << 10)) >>> 0; h = (h ^ (h >>> 6)) >>> 0; }
   h = (h + (h << 3)) >>> 0; h = (h ^ (h >>> 11)) >>> 0;
   return (h + (h << 15)) >>> 0;
 }
-function carsInNoGarage(text, tracked) {
-  const inv = Object.values(Object.values(exact(text))[0])[0]['$0x789bdd41'][0], t = inv['$0x6ebbccb1'];
-  if (!t) return 0;
-  const parents = col(inv, '$0xd558e4da');
-  const storage = new Set(mainRows(text).filter(r => r.item === PERSONAL_STORAGE).map(r => r.guid));
-  const [P, PROP, PARK, IMP, SER] = ['$0xc5730137', '$0xb4ca9f4d', '$0xc63eb2eb', '$0x3ac987de', '$0x851442d9'].map(k => col(t, k));
+const PLACES = 5, IS_OUT = 0x800;
+function countCars(text, tracked) {
+  const inv = Object.values(Object.values(exact(text))[0])[0]['$0x789bdd41'][0], t = inv['$0x6ebbccb1'], n = {cars: 0, inUse: 0, noGarage: 0};
+  if (!t) return n;
+  const parents = col(inv, '$0xd558e4da'), storage = new Map(mainRows(text).map(r => [r.guid, r.item]));
+  const [P, PROP, PARK, IMP, SER, REC, BITS] = ['$0xc5730137', '$0xb4ca9f4d', '$0xc63eb2eb', '$0x3ac987de', '$0x851442d9', '$0xd65b1f97', '$0x28ce0fff'].map(k => col(t, k));
   const inUse = new Set((tracked.match(/-?\d+/g) || []).map(x => Number(x) >>> 0));
-  return P.filter((p, i) => storage.has(String(parents[p])) && !(PROP[i] >>> 0) && !(PARK[i] >>> 0) && !(IMP[i] >>> 0) && !inUse.has(SER[i] >>> 0)).length;
+  P.forEach((p, i) => {
+    const kind = storage.get(String(parents[p])), own = kind === PERSONAL_STORAGE;
+    n.cars++; if (own) n.inUse++;
+    // special edition cars have a storage of their own: they can get stuck too, but take none of the 5 places
+    if ((own || kind === EXCLUSIVE_STORAGE && !(BITS[i] & IS_OUT)) && !(PROP[i] >>> 0) && !(PARK[i] >>> 0) && !(IMP[i] >>> 0) && REC[i] >>> 0 && !inUse.has(SER[i] >>> 0)) n.noGarage++;
+  });
+  return n;
 }
 
 function itemIdsSpan(text) {
@@ -310,8 +320,8 @@ function saves(coreDir, root, garagesFile, write) {
     stories++;
     try {                                                   // only a report: whatever happens here changes nothing
       const inUse = c.jsav.entries.find(e => hex8(e.hash) === '39f9d084');
-      lost = inUse ? carsInNoGarage(entry.text, inUse.text) : 0;
-      if (lost) { console.log('  ' + slot + ' (' + c.label + '): ' + lost + (lost === 1 ? ' car is' : ' cars are') + ' in no garage'); }
+      const n = inUse ? countCars(entry.text, inUse.text) : {noGarage: 0}; lost = n.noGarage;
+      if (lost) { console.log('  ' + slot + ' (' + c.label + '): ' + lost + (lost === 1 ? ' car is' : ' cars are') + ' in no garage, and ' + n.inUse + ' of the ' + PLACES + ' places for cars in use are taken'); }
     } catch (e) { }
     try {
       const text = entry.text, rows = mainRows(text);
@@ -367,12 +377,48 @@ function saves(coreDir, root, garagesFile, write) {
   }
   console.log((write ? 'saves upgraded: ' : 'saves to upgrade: ') + upgraded + (problems ? ', left alone with a problem: ' + problems : ''));
   if (stuck && write) {
-    console.log('\n  Some cars are in no garage. They are not lost. To park them: load that save, call each one with ScooterBros,');
-    console.log('  then call another car. The one you leave goes into a free garage spot. Then save.');
+    const advice = ['ONE MORE THING TO DO IN THE GAME: some cars are in no garage. They are not lost, but they (all but GTA+ cars) take up the 5 places the game',
+      'has for cars in use. With all 5 taken it says it can\'t deliver your parked cars, and new cars won\'t register.',
+      '1. Load that save and open ScooterBros. Call a car that it shows as active, not one that is parked. Get in.',
+      '2. Call the next active one. The one you leave goes into a free garage spot. Do that until you have called each active one.',
+      '3. Save. Now parked cars come again, and new cars register. (All garages full? Sell a car or buy a garage first.)'];
+    let noted = false;                                      // the installer says it last, where it is seen
+    if (process.env.TWOCAR_NOTE) try { fs.writeFileSync(process.env.TWOCAR_NOTE, advice.join('\r\n')); noted = true; } catch (e) { }
+    if (!noted) console.log('\n  ' + advice.join('\n  '));
   }
   if (write && unwritten) process.exitCode = 6;
   else if (problems) process.exitCode = 2;
   else if (!stories) { console.log('  no story saves here'); process.exitCode = 5; }
+}
+
+// Reads only, for Check My Setup: one line of JSON for each story save. No plates, no car names.
+function look(coreDir, root, garagesFile) {
+  checkCore(coreDir);
+  global.WBSIGN = require(path.resolve(coreDir, 'wbsign.js'));
+  const C = require(path.resolve(coreDir, 'savecore.js'));
+  const ids = new Map(JSON.parse(fs.readFileSync(garagesFile, 'utf8')).garages.map(g => [parseInt(g.id, 16) >>> 0, g.name]));
+  const out = o => console.log(JSON.stringify(o).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));   // plain ASCII: PowerShell reads it with the PC's own code page
+  let stories = 0;
+  for (const dir of oldLayout(root)) out({save: path.basename(dir).split('~')[0], problem: 'older layout'});
+  for (const dir of containers(root)) {
+    const o = {save: path.basename(path.dirname(dir)).split('~')[0] + '/' + path.basename(dir)};
+    try {
+      o.saved = fs.statSync(at(dir, '0')).mtime.toISOString();
+      const c = C.openContainer(...NAMES.map(n => new Uint8Array(fs.readFileSync(at(dir, n)))));
+      const part = h => c.jsav && c.jsav.entries.find(e => hex8(e.hash) === h), entry = part('d3f59a5e');
+      if (!entry) continue;
+      stories++;
+      const rows = mainRows(entry.text); o.two = []; o.one = []; o.odd = [];
+      for (const [pid, name] of ids) {
+        const prop = rows.find(r => r.item === pid && r.slot === 0xe99f1e83); if (!prop) continue;
+        const cont = rows.filter(r => r.pguid === prop.guid && r.slot === 0x8d67a626), gar = cont.flatMap(k => rows.filter(r => r.pguid === k.guid && r.slot === 0x48c26615));
+        (gar.length !== 1 ? o.odd : gar[0].item === GARAGE_02 ? o.two : gar[0].item === GARAGE_01 ? o.one : o.odd).push(name);
+      }
+      Object.assign(o, countCars(entry.text, part('39f9d084') ? part('39f9d084').text : ''));
+    } catch (e) { o.problem = String(e.message).slice(0, 120); }
+    out(o);
+  }
+  if (!stories) process.exitCode = 5;
 }
 
 const [cmd, ...a] = process.argv.slice(2);
@@ -381,4 +427,5 @@ else if (cmd === 'recover' && a.length === 1) recover(a[0]);
 else if (cmd === 'check-core' && a.length === 1) checkCore(a[0]);
 else if (cmd === 'extract-core' && a.length === 2) extractCore(...a);
 else if (cmd === 'saves' && a.length >= 3) saves(a[0], a[1], a[2], a.includes('--write'));
-else fail('usage: build | recover | check-core | extract-core | saves (see the top of this file)');
+else if (cmd === 'look' && a.length === 3) look(...a);
+else fail('usage: build | recover | check-core | extract-core | saves | look (see the top of this file)');
