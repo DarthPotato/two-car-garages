@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.1.5.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.6.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -50,7 +50,7 @@ save that you downloaded, restored or brought from another PC.
    free garage spot.
 4. Save.
 
-It only changes the newest version of each save. Installing 1.1.5 does the same, so you don't need both. A car the game never added
+It only changes the newest version of each save. Installing the mod does the same, so you don't need both. A car the game never added
 to your cars can't be brought back.
 
 ## The garages
@@ -177,8 +177,9 @@ them can win (for loose files, the mod whose folder name comes first); the insta
 
 **Something went wrong with a save?** Close the game and open `%LOCALAPPDATA%\TwoCarGarages\save-backups`. Each backup is
 a folder with a `.txt` of the same name that says which saves folder it is a copy of. Pick the newest one **whose
-`.txt` names the saves folder you want to repair** (not one ending in `.incomplete`), and copy everything in it over what
-is in that saves folder. These backups are from before the upgrade, so run **Fix My Saves.bat** before you play (or uninstall the mod).
+`.txt` names the saves folder you want to repair** (not one ending in `.incomplete`). **First move everything out of that saves
+folder** and keep it somewhere: launchers load the newest version they find there and delete the older ones, so just copying
+over it brings nothing back. Then copy everything in the backup into the empty saves folder. These backups are from before the upgrade, so run **Fix My Saves.bat** before you play (or uninstall the mod).
 Backups from before 1.1.2 have the saves folder in their name instead.
 
 ## Tested
@@ -199,6 +200,9 @@ no garage, and once the game's five places for such cars and the cars in use wer
 upgraded, the stuck cars that were called and switched out went back into garages, and registering and selling worked again. A second broken save,
 repaired with Fix My Saves, did the same (selling wasn't tried there). The new
 installer order and Fix My Saves ran in stand-in launcher folders with made-up saves.
+
+1.1.6 changes only the installer, the uninstaller and Fix My Saves. They ran in stand-in launcher folders with made-up saves, next to 1.1.5
+on the same cases. It was not started in the game again: the files it installs are the same.
 
 1.1.4: the other launchers, linked and write-protected mods folders, a game on a drive that is gone, dropped folders with special characters
 and uninstalling after a copy by hand, in the same kind of stand-in folders.
@@ -243,6 +247,11 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.6:** a careful look at everything that could still go wrong. An update now also covers folders you added by hand last time. The
+  installer names a launcher whose saves it didn't find, saves in an older layout, and a `-SavesFolder` that isn't there, instead of just
+  saying Done. If another program (cloud sync, say) writes to a save during the upgrade, that save is left alone and nothing is thrown
+  away. An update that is interrupted, or finds a file in use, leaves the version you had working. The uninstaller goes on when one folder is locked, and says which one is left. A damaged settings file no longer stops
+  either of them. **The steps for restoring a backup were wrong here:** see "Something went wrong with a save?".
 - **1.1.5:** fixes cars that end up in no garage and new cars that won't register. **Please update, and let it upgrade your saves.**
   - The installer upgrades your saves first and turns the mod on last. Before, it did it the other way round, so if your saves weren't found
     or couldn't be upgraded, you got the mod without the upgrade, and the game lost track of cars.

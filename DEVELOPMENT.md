@@ -3,7 +3,7 @@
 Turns 11 one-car garages into the game's own two-car garages. It edits two small game data files and one value per owned garage in
 story saves. No code of this mod runs while the game runs. What players see, install options and history: [README](README.md).
 
-State: 1.1.5, for game build 1.0.2.1. What was never tested is under "Known limits".
+State: 1.1.6, for game build 1.0.2.1. What was never tested is under "Known limits".
 
 ## The one rule: saves first, mod files last
 
@@ -72,7 +72,8 @@ doesn't scan the whole game for names. The loader serves the result from `mods\l
 - Guids are 64-bit. JavaScript numbers would round them, so `exact()` keeps them as text, and the change is made in the raw text.
 - Before writing: rebuild, reopen, and check that only the wanted values changed and every other part of the save is identical.
 - `writeSave` keeps the old files and a marker with the hashes of old and new files, then renames. `recover` uses that marker after a power
-  cut. It never touches files it doesn't know, such as a save played since.
+  cut. It never touches files it doesn't know, such as a save played since. One known and one unknown file: it stops (exit 3) and keeps
+  the marker and both old files. The same if another program writes to the save during the upgrade.
 - `carsInNoGarage` counts cars in the personal storage with no property, spot or impound entry that are not in the tracking entry
   `0x39F9D084`. It is a report only. It doesn't look at special edition cars, which are kept in a storage of their own
   (`vehicle_storage_exclusive`). They get stuck and are repaired in the same way.
@@ -136,6 +137,14 @@ made-up saves. It isn't public because it holds game archives. If you change the
 - [ ] Dropped folder, program or shortcut. Paths with spaces and `( ) & , ; = ! % ^ ' [ ]` and accents. The package in such a folder too
 - [ ] Loader: none, older, newer, unknown, switched off (`.disabled`, `.off`), locked, larp-more-better with an official one
 - [ ] Linked mods folder, one unwritable folder of several, only unwritable folders, remembered game drive gone, incomplete game folder
+- [ ] A folder known only from `installed.json`. A launcher without saves beside one that has them. `-SavesFolder` missing, or with a comma
+- [ ] A slot in the old layout beside a normal one. `installed.json` and `config.json` full of zero bytes. A half-copied `twocar-garages.new`
+- [ ] The launcher inside the game's own folder, dragged in. A mods folder with another name. A `package.json` with `"type":"module"` above it all
+- [ ] Uninstall with a file of the first of two folders held open: the second is still done, the first stays in the record
+- [ ] Update with one of the mod's two files held open: both old files are still there, never one without the other
+- [ ] A launcher whose data folder has both `7952987A\saves` and `saves`: both are upgraded. `-NoAutoDetect` with `-SavesFolder`: only that one
+- [ ] `loose` as a link to another folder. A `vicerpf_mods.dll.before-twocar` that isn't ours: left alone. A read-only loader
+- [ ] Both `installed.json` and its `.bak` damaged: the uninstaller says so and stops
 - [ ] Uninstall after each: over 1.1.1, by hand, helper folder gone, unplugged drive, run twice, the player's old loader put back
 
 In-game checklist before a release that changes the archives, the save step or the loader (copies of saves only):
@@ -150,9 +159,10 @@ In-game checklist before a release that changes the archives, the save step or t
 
 In `%LOCALAPPDATA%\TwoCarGarages`: `tools\`, `build\`, `savecore\`, `editor.html`, `twocar-names.txt`, `config.json` (`GameDir`), `installed.json`, and `save-backups\` (a folder per
 saves folder, with a `.txt` naming the source; `.incomplete` means don't use). `installed.json` has `Version`, `Game`, `Date`, `Saves`, and `Mods`
-with `Path`, `Method` (`loose`; `vicerpf` or `link` from 1.0.x), `AddedLoader`, `Loader` (hash) and `ByHand`. It is written before a new folder's
+with `Path`, `Method` (`loose`; `vicerpf` or `link` from 1.0.x), `AddedLoader`, `Loader` (hash) and `ByHand`. An unreadable one is replaced by its `.bak`.
+It is written before a new folder's
 files, so the uninstaller also knows about half-done installs. In a mods folder: `loose\twocar-garages\`, `vicerpf_mods.dll`, and
-`vicerpf_mods.dll.before-twocar` if a player's loader was replaced.
+`vicerpf_mods.dll.before-twocar` if a player's loader was replaced. For a moment also `twocar-garages.new` and `twocar-garages.old` beside `loose`.
 
 ## Launchers and script hosts
 
@@ -185,6 +195,14 @@ Measured in larp-more-better: 1.9 to 2.0 microseconds a file read (1.8 to 1.9 wi
   missing drive, so `common.ps1` replaces it. `-File` passes `a,b` as one text. Scripts must stay plain ASCII.
 - cmd splits a dropped path at `&` and `,`. The .bat hands over the raw command line, and `install.ps1` finds the path in it.
 - AppData is hidden: a normal folder listing skips it. Two names can be one folder (junctions), so `Resolve-RealPath` comes first.
+- **A restored backup must go into an empty saves folder.** The launchers load the highest `vN` they find and delete the others, so a copy
+  laid over newer saves changes nothing. (`current()` in larp's and VODKA's `xgamesave.rs`.)
+- Saves from older launcher builds have no `vN`: the files are in the slot's folder with a `.display` file, and the launcher converts them
+  when the game starts. `twocar.js` reports them and leaves them alone.
+- A file of the mod can be open while the installer runs. So its folder is moved out of `loose` in one go, never deleted in place: one of its
+  two files without the other is a broken game.
+- Not handled, known: copies of saves nested inside the saves folder are upgraded too; a damaged download of `vicerpf.exe` or `node.exe` that
+  was kept from an earlier run isn't checked again.
 - Saves have long paths, so backup names are short (260-character limit). The game's program has many names, so `Assert-GameClosed` also tests
   whether `crashes.log` beside the saves is held open.
 

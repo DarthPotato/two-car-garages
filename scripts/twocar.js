@@ -131,6 +131,7 @@ function extractCore(html, outDir) {
     process.exit(4);
   }
   fs.mkdirSync(outDir, {recursive: true});
+  fs.writeFileSync(path.join(outDir, 'package.json'), '{"type":"commonjs"}');   // whatever a package.json further up says
   fs.writeFileSync(path.join(outDir, 'savecore.js'), scripts[i]);
   fs.writeFileSync(path.join(outDir, 'wbsign.js'), scripts[i - 1]);
   global.WBSIGN = require(path.resolve(outDir, 'wbsign.js'));
@@ -182,6 +183,18 @@ function itemIdsSpan(text) {
   return [open + 1, close];
 }
 
+// Slots in the launchers' older layout: the files are in the slot's folder itself, with a .display file and no vN folder. The
+// launcher turns them into v1 the next time the game starts.
+function oldLayout(root) {
+  const out = [];
+  const walk = d => {
+    const es = fs.readdirSync(d, {withFileTypes: true}), v = es.some(e => e.isDirectory() && /^v\d+$/.test(e.name));
+    if (!v && es.some(e => e.isFile() && e.name === '.display')) out.push(d);
+    if (!v) for (const e of es) if (e.isDirectory()) walk(path.join(d, e.name));
+  };
+  walk(root);
+  return out;
+}
 // The newest complete version folder of every save slot under the folder.
 function containers(root) {
   const out = [];
@@ -210,10 +223,12 @@ function writeSynced(file, data) {
   try { fs.writeFileSync(h, data); fs.fsyncSync(h); } finally { fs.closeSync(h); }
 }
 const current = dir => NAMES.map(n => fs.existsSync(at(dir, n)) ? sha(fs.readFileSync(at(dir, n))) : null);
-// Puts the old files back. `old` holds both, already checked, before anything is touched.
-function putBack(dir, old, hashes) {
+// Puts the old files back. `old` holds both, already checked, before anything is touched. `mine`: the hashes of what we wrote.
+// Anything else in their place is from another program, and stays.
+function putBack(dir, old, hashes, mine) {
   NAMES.forEach((n, i) => { if (sha(old[i]) !== hashes[i]) throw new Error('the kept copy of file ' + n + ' is damaged'); });
   const now = current(dir);
+  if (now.some((h, i) => h !== null && h !== hashes[i] && h !== mine[i])) throw new Error('another program changed it meanwhile');
   NAMES.forEach((n, i) => {
     if (now[i] === hashes[i]) return;
     writeSynced(at(dir, NEW(n)), old[i]); fs.renameSync(at(dir, NEW(n)), at(dir, n));
@@ -237,6 +252,7 @@ function writeSave(dir, before, after, check) {
     for (const n of NAMES) fs.accessSync(at(dir, n), fs.constants.W_OK);
     NAMES.forEach((n, i) => { writeSynced(at(dir, OLD(n)), before[i]); writeSynced(at(dir, NEW(n)), after[i]); });
     writeSynced(at(dir, PENDING + '-new'), JSON.stringify({note: 'Two-Car Garages was replacing this save. Run its installer again to sort it out.', old: was, new: will}));
+    if (current(dir).some((h, i) => h !== was[i])) throw new Error('another program changed it meanwhile');
     fs.renameSync(at(dir, PENDING + '-new'), at(dir, PENDING));
   } catch (e) { if (!fs.existsSync(at(dir, PENDING))) tidy(dir); throw e; }      // nothing replaced yet
   try {
@@ -245,14 +261,14 @@ function writeSave(dir, before, after, check) {
     check();
     if (!tidy(dir)) throw new Error('could not finish');
   } catch (e) {
-    try { putBack(dir, before, was); } catch (e2) { e.damaged = true; }
+    try { putBack(dir, before, was, will); } catch (e2) { e.damaged = true; }
     if (!e.damaged) tidy(dir);                              // if the marker stays, `recover` finds the old files in place
     throw e;
   }
 }
 
-// Sorts out what an interrupted run left behind, anywhere under the folder. Files it doesn't know (the game saved there
-// since, or a backup was copied over) are never touched. Exit code 3 if a half-written save could not be put back.
+// Sorts out what an interrupted run left behind, anywhere under the folder. Two files it doesn't know (a backup was copied
+// over) are left as they are. A file that is gone comes back; one known and one unknown file is for the player to decide. Exit code 3 if a half-written save could not be put back.
 function recover(root) {
   const walk = d => {
     const names = fs.readdirSync(d, {withFileTypes: true});
@@ -261,11 +277,11 @@ function recover(root) {
       try {
         const m = JSON.parse(fs.readFileSync(at(d, PENDING), 'utf8')), now = current(d);
         if (!Array.isArray(m.old) || !Array.isArray(m.new) || m.old.length !== 2 || m.new.length !== 2) throw new Error('its marker is damaged');
-        const whole = h => now.every((x, i) => x === h[i]), known = now.every((x, i) => x === m.old[i] || x === m.new[i]);
-        if (!whole(m.old) && !whole(m.new) && known) {
-          putBack(d, NAMES.map(n => fs.readFileSync(at(d, OLD(n)))), m.old);
+        const whole = h => now.every((x, i) => x === h[i]), strange = now.filter((x, i) => x !== null && x !== m.old[i] && x !== m.new[i]).length;
+        if (!whole(m.old) && !whole(m.new) && strange < 2) {
+          putBack(d, NAMES.map(n => fs.readFileSync(at(d, OLD(n)))), m.old, m.new);
           console.log(label + 'an earlier run was interrupted here, the old save is back');
-        } else if (!known) console.log(label + 'an earlier run was interrupted here, but the save was changed since: left as it is');
+        } else if (strange) console.log(label + 'an earlier run was interrupted here, but the save was changed since: left as it is');
         if (!tidy(d)) throw new Error('its marker could not be removed');
       } catch (e) { console.error(label + 'an interrupted upgrade could not be sorted out (' + e.message + ')\n  in ' + d); process.exit(3); }
     } else if (names.some(e => /^([01]\.twocar-(old|new)|twocar-pending-new)$/.test(e.name))) tidy(d);
@@ -276,12 +292,14 @@ function recover(root) {
 
 function saves(coreDir, root, garagesFile, write) {
   checkCore(coreDir);
+  const pkg = path.join(coreDir, 'package.json'); if (!fs.existsSync(pkg)) fs.writeFileSync(pkg, '{"type":"commonjs"}');   // an earlier version didn't write it
   global.WBSIGN = require(path.resolve(coreDir, 'wbsign.js'));
   const C = require(path.resolve(coreDir, 'savecore.js'));
   const ids = new Map(JSON.parse(fs.readFileSync(garagesFile, 'utf8')).garages.map(g => [parseInt(g.id, 16) >>> 0, g.name]));
   const open = files => C.openContainer(...files.map(f => new Uint8Array(f)));
   const load = d => NAMES.map(n => fs.readFileSync(at(d, n)));
   let upgraded = 0, problems = 0, stories = 0, stuck = 0, unwritten = 0;
+  for (const dir of oldLayout(root)) { console.log('  ' + path.basename(dir) + ': left alone (an older save layout: start the game once without the mod, close it, then run this again)'); problems++; }
   for (const dir of containers(root)) {
     const slot = path.basename(path.dirname(dir)).split('~')[0] + '/' + path.basename(dir);
     let c, files;

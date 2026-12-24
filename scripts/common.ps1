@@ -4,7 +4,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ModName = 'twocar-garages'
-$ModVersion = '1.1.5'
+$ModVersion = '1.1.6'
 $App = Join-Path $env:LOCALAPPDATA 'TwoCarGarages'          # tools, the built mod, save backups, the install record
 $Record = Join-Path $App 'installed.json'
 $ArchiveRel = 'rpf\pack\story000\story000.rpf'              # 1.0.x: the rebuilt 20 GB archive, under a mods folder
@@ -84,6 +84,28 @@ function Enter-Lock {
 
 # The loader an earlier version of this installer put in place. Records that don't say are from 1.1.0 or 1.1.1, which had one
 # loader (1.1.2 may have written them again under its own version). Unknown for 1.0.x.
+# One of the official loaders? The installer only ever puts those aside.
+function Test-Official($hash) { return $hash -eq $LoaderSha256 -or $OlderLoaders.ContainsKey([string]$hash) -or $NewerLoaders.ContainsKey([string]$hash) }
+# Written beside its place and moved in, so there is never half a file.
+function Copy-Whole($from, $to) {
+  $new = "$to.twocar-new"
+  Copy-Item -LiteralPath $from $new -Force
+  if ((Get-FileHash -LiteralPath $from).Hash -ne (Get-FileHash -LiteralPath $new).Hash) { throw "$(Split-Path $to -Leaf) was not copied right" }
+  try {
+    if ([IO.File]::Exists($to)) { Set-ItemProperty -LiteralPath $to -Name IsReadOnly -Value $false; [IO.File]::Replace($new, $to, [NullString]::Value) } else { [IO.File]::Move($new, $to) }
+  } catch { Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue; throw }
+}
+# Beside the loose folder, on the same drive also when loose is a link to another one: a folder can be moved in one go there.
+function Get-Beside($m) { return Split-Path (Resolve-RealPath (Join-Path $m 'loose')) }
+# The mod's folder is moved out of loose in one go, then deleted: never one of its two files without the other.
+function Remove-LooseMod($m) {
+  $dst = Join-Path $m $LooseRel; $side = Get-Beside $m; $old = Join-Path $side "$ModName.old"
+  foreach ($d in $old, (Join-Path $side "$ModName.new")) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
+  if (-not (Test-Path -LiteralPath $dst)) { return $false }
+  [IO.Directory]::Move($dst, $old)
+  Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
+  return $true
+}
 function Get-RecordedLoader($entry) {
   if ($entry.Loader) { return $entry.Loader }
   if ($entry.Method -eq 'loose') { return '342c9e718b0dc9620e2ac4603783f467f84d5818d8e1c18af46782f7485c58bb' }
@@ -187,7 +209,7 @@ function Test-GameDir($g) { [bool]($g -and [IO.File]::Exists((Join-Path $g 'game
 function Find-GameDir([string]$given) {
   if ($given) { return $given }
   $cfg = Join-Path $App 'config.json'
-  if (Test-Path -LiteralPath $cfg) { $g = (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).GameDir; if (Test-GameDir $g) { return $g } }
+  if (Test-Path -LiteralPath $cfg) { $g = try { (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).GameDir } catch { $null }; if (Test-GameDir $g) { return $g } }   # damaged: look for it again
   Write-Note 'looking for the game folder (game_scarlett_master.exe) on your drives...'
   $hits = @(Find-Programs | Where-Object { $_.Name -ieq 'game_scarlett_master.exe' } | ForEach-Object Folder)
   foreach ($g in $hits) { if (Test-GameDir $g) { return $g } }
@@ -270,6 +292,7 @@ function Resolve-RealPath([string]$p) {
       $item = Get-Item -LiteralPath $cur -Force -ErrorAction SilentlyContinue
       if ($item -and ($item.LinkType -eq 'Junction' -or $item.LinkType -eq 'SymbolicLink') -and $item.Target) {
         $t = @($item.Target)[0]
+        if ($t -like 'Volume{*' -or $t -like '\\?\Volume{*') { continue }          # a whole drive that is mounted in a folder: that is its name
         if (-not [IO.Path]::IsPathRooted($t)) { $t = Join-Path (Split-Path $cur) $t }
         $rest = if ($i + 1 -lt $parts.Count) { '\' + (($parts[($i + 1)..($parts.Count - 1)]) -join '\') } else { '' }
         $full = ([IO.Path]::GetFullPath($t).TrimEnd('\')) + $rest; $changed = $true; break
@@ -302,7 +325,12 @@ function Test-Lmb($mods) {
   return [bool]((Test-Path -LiteralPath $bin) -and (Get-ChildItem -LiteralPath $bin -Filter 'larp-*.exe' -File))
 }
 
+# A damaged one (a power cut) must not stop the installer or the uninstaller: then the copy from before it counts.
 function Read-Record {
-  if (Test-Path -LiteralPath $Record) { return Get-Content -LiteralPath $Record -Raw | ConvertFrom-Json }
+  foreach ($f in $Record, "$Record.bak") {
+    if (-not (Test-Path -LiteralPath $f)) { if ($f -eq $Record) { return $null }; continue }
+    try { $r = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json; if ($r -and $r.Mods) { return $r } } catch { }
+    Write-Warn "the install record $f can't be read."
+  }
   return $null
 }

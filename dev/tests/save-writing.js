@@ -31,6 +31,11 @@ const tests = {
   'cut, then played on: newer files stay': () => { cut('3'); fs.writeFileSync(f('0'), 'newer0'); fs.writeFileSync(f('1'), 'newer1'); assert.equal(recover().status, 0); assert.equal(state(), '0=newer0 1=newer1'); },
   'cut, a kept copy is missing: nothing touched': () => { cut('3'); fs.rmSync(f('1.twocar-old')); fs.rmSync(f('0.twocar-old')); assert.equal(recover().status, 3); assert.match(state(), /0=new0 1=old1/); },
   'cut, a kept copy is damaged: nothing touched': () => { cut('3'); fs.writeFileSync(f('0.twocar-old'), 'ol'); assert.equal(recover().status, 3); assert.match(state(), /0=new0/); },
+  'another program saves during the upgrade': () => { const w = fs.openSync; let done; fs.openSync = (p, m) => { if (!done && /pending-new$/.test(p)) { done = 1; fs.writeFileSync(f('0'), 'played'); } return w(p, m); }; const e = attempt(); assert(e && !e.damaged); assert.equal(state(), '0=played 1=old1'); },
+  'another program saves between the two files': () => { let n = 0; fs.renameSync = (a, b) => { if (++n === 3) { fs.writeFileSync(f('0'), 'played'); throw new Error('x'); } real.renameSync(a, b); }; const e = attempt(); assert(e && e.damaged); assert.match(state(), /0=played .*0\.twocar-old.* 1=old1 .*1\.twocar-old/); },
+  'cut, then one file is gone: it comes back': () => { for (const n of ['0', '1']) { reset(); cut('3'); fs.rmSync(f(n)); assert.equal(recover().status, 0); assert.equal(state(), OLD); } },
+  'cut, then both files are gone: they come back': () => { cut('3'); fs.rmSync(f('0')); fs.rmSync(f('1')); assert.equal(recover().status, 0); assert.equal(state(), OLD); },
+  'cut, then one unknown file: nothing touched, nothing thrown away': () => { cut('3'); fs.writeFileSync(f('0'), 'other'); assert.equal(recover().status, 3); assert.match(state(), /0=other .*0\.twocar-old .*1=old1 .*1\.twocar-old .*twocar-pending/); },
   'marker left, files intact, copies gone': () => { cut('2'); fs.rmSync(f('0.twocar-old')); fs.rmSync(f('1.twocar-old')); assert.equal(recover().status, 0); assert.equal(state(), OLD); },
 };
 let bad = 0;
