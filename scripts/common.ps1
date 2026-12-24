@@ -4,7 +4,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ModName = 'twocar-garages'
-$ModVersion = '1.1.4'
+$ModVersion = '1.1.5'
 $App = Join-Path $env:LOCALAPPDATA 'TwoCarGarages'          # tools, the built mod, save backups, the install record
 $Record = Join-Path $App 'installed.json'
 $ArchiveRel = 'rpf\pack\story000\story000.rpf'              # 1.0.x: the rebuilt 20 GB archive, under a mods folder
@@ -41,7 +41,8 @@ $KeptLoader = 'vicerpf_mods.dll.before-twocar'             # the loader that was
 $NodeVersion = 'v24.20.0'
 $NodeUrl = "https://nodejs.org/dist/$NodeVersion/node-$NodeVersion-win-x64.zip"
 $NodeSums = "https://nodejs.org/dist/$NodeVersion/SHASUMS256.txt"
-$EditorUrl = 'https://projects.ethanaldrich.net/gta6-save-editor/editor.html'
+# Its new address first, then the old one (which sends you to the new one).
+$EditorUrls = @('https://vicehook.com/save-editor/editor.html', 'https://projects.ethanaldrich.net/gta6-save-editor/editor.html')
 
 # Windows PowerShell's own Join-Path stops with an error for a drive that isn't there (an unplugged one, a changed letter).
 function Join-Path([string]$Path, [string]$ChildPath) { [IO.Path]::Combine($Path, $ChildPath) }
@@ -89,12 +90,14 @@ function Get-RecordedLoader($entry) {
   return ''
 }
 
-function Get-Download($url, $file) {
+# $MayFail: returns $false instead of stopping.
+function Get-Download($url, $file, [switch]$MayFail) {
   Write-Note "downloading $url"
   for ($try = 1; ; $try++) {
-    try { (New-Object Net.WebClient).DownloadFile($url, $file); return }   # (Invoke-WebRequest fails in folders with [ ])
+    try { (New-Object Net.WebClient).DownloadFile($url, $file); if ($MayFail) { return $true }; return }   # (Invoke-WebRequest fails in folders with [ ])
     catch {
       Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+      if ($MayFail -and $try -ge 2) { Write-Warn "could not download it ($($_.Exception.Message))"; return $false }
       if ($try -ge 3) { Stop-Install "could not download $url ($($_.Exception.Message)). Check your internet connection and run this again." }
       Start-Sleep 2
     }

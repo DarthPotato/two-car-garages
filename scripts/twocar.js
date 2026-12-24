@@ -19,7 +19,8 @@
 //       In every story save under the folder (the newest version of each slot), turns the garage_01 item of each listed
 //       garage the save owns into garage_02. Checks the rebuilt save reads back with only those values changed before
 //       writing anything. Exit codes: 2 some saves or garages left alone, 3 a save could not be put back after a failed
-//       write, 4 the save core is not the tested one or can't be read (no save read or written), 5 no story saves found. Without --write it only reports. The installer backs up the whole saves folder first.
+//       write, 4 the save core is not the tested one or can't be read (no save read or written), 5 no story saves found,
+//       6 with --write: a save that could be upgraded could not be written and is as it was. Without --write it only reports. The installer backs up the whole saves folder first.
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
@@ -152,6 +153,27 @@ function mainRows(text) {
   return G.map((g, i) => ({pos: i, guid: String(g), pguid: String(parents[P[i]]), item: I[i] >>> 0, slot: S[i] >>> 0, raw: I[i]}));
 }
 
+// Cars the save lists in no garage. With the mod on and a garage still garage_01, a car the player switches out of stays in
+// the storage for cars in use (5 places for both characters together); when that is full, new cars can't be registered. The
+// game parks such a car by itself once the garage is upgraded and the player calls it and then another one (tested in the
+// game, 2026-12-24), so this only counts them. `tracked` is the text of the part that lists the cars in use.
+const PERSONAL_STORAGE = joaat('vehicle_storage_personal');
+function joaat(s) {
+  let h = 0;
+  for (const c of s) { h = (h + c.charCodeAt(0)) >>> 0; h = (h + (h << 10)) >>> 0; h = (h ^ (h >>> 6)) >>> 0; }
+  h = (h + (h << 3)) >>> 0; h = (h ^ (h >>> 11)) >>> 0;
+  return (h + (h << 15)) >>> 0;
+}
+function carsInNoGarage(text, tracked) {
+  const inv = Object.values(Object.values(exact(text))[0])[0]['$0x789bdd41'][0], t = inv['$0x6ebbccb1'];
+  if (!t) return 0;
+  const parents = col(inv, '$0xd558e4da');
+  const storage = new Set(mainRows(text).filter(r => r.item === PERSONAL_STORAGE).map(r => r.guid));
+  const [P, PROP, PARK, IMP, SER] = ['$0xc5730137', '$0xb4ca9f4d', '$0xc63eb2eb', '$0x3ac987de', '$0x851442d9'].map(k => col(t, k));
+  const inUse = new Set((tracked.match(/-?\d+/g) || []).map(x => Number(x) >>> 0));
+  return P.filter((p, i) => storage.has(String(parents[p])) && !(PROP[i] >>> 0) && !(PARK[i] >>> 0) && !(IMP[i] >>> 0) && !inUse.has(SER[i] >>> 0)).length;
+}
+
 function itemIdsSpan(text) {
   const a = text.indexOf('"$0x789bdd41"'), b = text.indexOf('"$0xfc8f2620"', a), c = text.indexOf('"$0xbe8e255c"', b);
   const d = text.indexOf('"$data"', c);
@@ -259,14 +281,20 @@ function saves(coreDir, root, garagesFile, write) {
   const ids = new Map(JSON.parse(fs.readFileSync(garagesFile, 'utf8')).garages.map(g => [parseInt(g.id, 16) >>> 0, g.name]));
   const open = files => C.openContainer(...files.map(f => new Uint8Array(f)));
   const load = d => NAMES.map(n => fs.readFileSync(at(d, n)));
-  let upgraded = 0, problems = 0, stories = 0;
+  let upgraded = 0, problems = 0, stories = 0, stuck = 0, unwritten = 0;
   for (const dir of containers(root)) {
     const slot = path.basename(path.dirname(dir)).split('~')[0] + '/' + path.basename(dir);
     let c, files;
     try { files = load(dir); c = open(files); } catch (e) { console.log('  ' + slot + ': could not be opened, left alone (' + e.message + ')'); problems++; continue; }
+    const before0 = problems; let lost = 0, writing = false;
     const entry = c.jsav && c.jsav.entries.find(e => hex8(e.hash) === 'd3f59a5e');
     if (!entry) continue;                                   // not a story save
     stories++;
+    try {                                                   // only a report: whatever happens here changes nothing
+      const inUse = c.jsav.entries.find(e => hex8(e.hash) === '39f9d084');
+      lost = inUse ? carsInNoGarage(entry.text, inUse.text) : 0;
+      if (lost) { console.log('  ' + slot + ' (' + c.label + '): ' + lost + (lost === 1 ? ' car is' : ' cars are') + ' in no garage'); }
+    } catch (e) { }
     try {
       const text = entry.text, rows = mainRows(text);
       const changes = [];
@@ -300,7 +328,10 @@ function saves(coreDir, root, garagesFile, write) {
       if (!was.every((e, j) => j === k || e.text === now[j].text)) throw new Error('other parts of the save would change');
       if (now[k].text !== wanted) throw new Error('the rebuilt save does not read back');
       const what = changes.map(ch => ch.name).join(', ');
+      // read-only, or open in another program: found out before anything is changed
+      try { for (const f of NAMES) fs.closeSync(fs.openSync(at(dir, f), 'r+')); } catch (e) { writing = true; throw new Error('its files are read-only or in use: ' + e.message); }
       if (!write) { console.log('  ' + slot + ' (' + c.label + '): would make 2-car: ' + what); upgraded++; continue; }
+      writing = true;
       writeSave(dir, files, [b0, b1], () => {
         if (open(load(dir)).jsav.entries[k].text !== wanted) throw new Error('the written save does not read back');
       });
@@ -312,11 +343,16 @@ function saves(coreDir, root, garagesFile, write) {
         process.exit(3);
       }
       console.log('  ' + slot + ': left alone (' + e.message + ')');
-      problems++;
-    }
+      problems++; if (writing) unwritten++;
+    } finally { if (problems === before0) stuck += lost; }  // the advice below would lose more cars in a save that was left alone
   }
   console.log((write ? 'saves upgraded: ' : 'saves to upgrade: ') + upgraded + (problems ? ', left alone with a problem: ' + problems : ''));
-  if (problems) process.exitCode = 2;
+  if (stuck && write) {
+    console.log('\n  Some cars are in no garage. They are not lost. To park them: load that save, call each one with ScooterBros,');
+    console.log('  then call another car. The one you leave goes into a free garage spot. Then save.');
+  }
+  if (write && unwritten) process.exitCode = 6;
+  else if (problems) process.exitCode = 2;
   else if (!stories) { console.log('  no story saves here'); process.exitCode = 5; }
 }
 

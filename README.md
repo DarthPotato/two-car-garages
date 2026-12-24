@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.1.4.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.5.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -25,12 +25,33 @@ Take-Two.
 4. It lists the folders it found, each labelled with its launcher. **Press Enter, type Y**, and wait a few minutes.
    Then play as usual.
 
+**Cars missing from your garages, or new cars that won't register?** See [Fix My Saves](#fix-my-saves).
+
 **Your launcher isn't listed?** Drag its folder (the one with `vodka.exe`, `larp.exe` or the like) onto **Install Two-Car
 Garages.bat**, or into its window when it asks. **By hand:** type **M** there, and it makes a folder **Copy into your mods
 folder** next to itself; copy what's in it into your launcher's mods folder. (It's built from your own game files, so it
-can't be a download.) Your saves still need the installer for the garages you already own: let it find them, or drag in your saves folder.
+can't be a download.) Let the installer upgrade your saves **before** you copy the mod in: let it find them, or drag in your saves folder.
 
 Details, options and uninstalling are below.
+
+## Fix My Saves
+
+The mod and your saves have to match. If the mod is on but a save was never upgraded, the game parks cars in a second spot that the
+save doesn't have. Each time you switch cars, the one you leave ends up in no garage. After a few of those, new cars can't be registered
+even though the game shows free spots.
+
+This can happen if an earlier version installed the mod without finding your saves, if you copied the mod in by hand, or if you load a
+save that you downloaded, restored or brought from another PC.
+
+1. Close the game and its launcher.
+2. Double-click **Fix My Saves.bat**. It lists the saves folders it found. If yours isn't there, drag it (or your launcher's folder) into
+   the window. It backs everything up first, and tells you if a save has cars in no garage.
+3. Load your save. With ScooterBros, call each car that's missing from your garages, then call another car. The one you leave goes into a
+   free garage spot.
+4. Save.
+
+It only changes the newest version of each save. Installing 1.1.5 does the same, so you don't need both. A car the game never added
+to your cars can't be brought back.
 
 ## The garages
 
@@ -77,22 +98,25 @@ What the installer does, in order:
 3. Takes the two small archives that hold the garage data out of your game (`catalog_sp.rpf` and `script_data.rpf`
    in the story pack), applies the garage changes, rebuilds just those two with vicerpf (about 9 MB) and checks that
    they read back with exactly those changes.
-4. Puts them in each mods folder as loose files (`mods\loose\twocar-garages\story000\...`), which the mod loader
-   gives the game in place of its own. Nothing of the game is rebuilt. It adds the loader where there is none, updates
-   an older official one to 0.2.1, and removes 1.0.x's 20 GB archive copy (or its shared link) if it finds it.
-5. Copies each saves folder to `%LOCALAPPDATA%\TwoCarGarages\save-backups`, then upgrades the garages from the list
+4. Checks all your saves, copies each saves folder to `%LOCALAPPDATA%\TwoCarGarages\save-backups`, then upgrades the garages from the list
    that each save owns. For that it uses the save core of the
    [GTA VI save editor](https://github.com/0x000NULL/gta6-save-editor) (MIT), downloaded from its official page and
-   SHA-256 pinned (kept for next time): if the page has other code by then, your saves are left alone until this mod is
+   SHA-256 pinned (kept for next time): if the page has other code by then, the installer stops before it changes anything, until this mod is
    updated. In
    each save it changes one value per garage (the garage item `garage_01` becomes `garage_02`), and only after
    rebuilding the save and checking that it reads back with nothing else changed. A save it can't check is left alone,
    and if writing one fails, its old files are put back. If the installer is closed or the PC goes off in the middle of
    that, running the installer again puts the old files back first, unless that save was changed since.
+   This comes before the mod goes in. If a save can't be upgraded, the installer stops and asks; if it finds no story saves, it asks whether you
+   have played already.
+5. Puts them in each mods folder as loose files (`mods\loose\twocar-garages\story000\...`), which the mod loader
+   gives the game in place of its own. Nothing of the game is rebuilt. It adds the loader where there is none, updates
+   an older official one to 0.2.1, and removes 1.0.x's 20 GB archive copy (or its shared link) if it finds it.
 
 Options for the command line (`scripts\install.ps1`): `-DryRun` (build and check everything, but change no mods folder
 and no save),
-`-GameDir`, `-ModsFolder a,b`, `-SavesFolder a,b`, `-Folder <launcher folder>` (what drag and drop uses), `-Manual` (the folder to copy by hand), `-NoAutoDetect`, `-SkipSaves`, `-Yes`.
+`-GameDir`, `-ModsFolder a,b`, `-SavesFolder a,b`, `-Folder <launcher folder>` (what drag and drop uses), `-Manual` (the folder to copy by hand), `-NoAutoDetect`, `-SkipSaves`, `-SavesOnly` (what Fix My Saves does),
+`-Yes` (no questions; it then stops if a save can't be upgraded or none is found. Add `-SkipSaves` if you haven't played yet).
 
 ## larp-more-better
 
@@ -125,6 +149,8 @@ files, so 1.1.0 ships just the two small archives that hold the garage data. Ins
 with it. The mod itself has to be in each launcher's mods folder: run the installer again and add that launcher's
 folder.
 
+**I restored an old save, or downloaded one.** Run Fix My Saves.bat before you play it.
+
 **My game or my launcher is on another drive.** The installer looks for the game and for launchers on every drive (a
 few folders deep, and in AppData, where VODKA's setup puts itself; if the game isn't found, it asks for its folder). If it misses
 one, drop the launcher's folder on the installer, or run it from PowerShell in the unzipped folder and name them:
@@ -152,7 +178,8 @@ them can win (for loose files, the mod whose folder name comes first); the insta
 **Something went wrong with a save?** Close the game and open `%LOCALAPPDATA%\TwoCarGarages\save-backups`. Each backup is
 a folder with a `.txt` of the same name that says which saves folder it is a copy of. Pick the newest one **whose
 `.txt` names the saves folder you want to repair** (not one ending in `.incomplete`), and copy everything in it over what
-is in that saves folder. Backups from before 1.1.2 have the saves folder in their name instead.
+is in that saves folder. These backups are from before the upgrade, so run **Fix My Saves.bat** before you play (or uninstall the mod).
+Backups from before 1.1.2 have the saves folder in their name instead.
 
 ## Tested
 
@@ -166,6 +193,11 @@ small archives from the loose folder, reached the world and closed normally, wit
 larp-more-better with the loader fix from vicerpf-modloader#1 (Kerosene loaded beside it). The two archives the
 installer builds are byte for byte the ones 1.0.x's rebuilt 20 GB archive held. Upgrading a 1.0.x install (three
 launchers sharing one 20 GB copy) removed the copy and freed the space.
+
+1.1.5, in the game on VODKA with copies of a real save: with the mod on and the save not upgraded, every car that was switched out ended up in
+no garage, and after five of them registering stopped working. With the mod off, the same save parked its cars normally. After the save was
+upgraded, the stuck cars that were called and switched out went back into garages, and registering and selling worked again. The new
+installer order and Fix My Saves ran in stand-in launcher folders with made-up saves.
 
 1.1.4: the other launchers, linked and write-protected mods folders, a game on a drive that is gone, dropped folders with special characters
 and uninstalling after a copy by hand, in the same kind of stand-in folders.
@@ -208,6 +240,13 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.5:** fixes cars that end up in no garage and new cars that won't register. **Please update, and let it upgrade your saves.**
+  - The installer upgrades your saves first and turns the mod on last. Before, it did it the other way round, so if your saves weren't found
+    or couldn't be upgraded, you got the mod without the upgrade, and the game lost track of cars.
+  - It stops if a save can't be upgraded, instead of only mentioning it.
+  - New: **Fix My Saves.bat**, for a save you restored, downloaded or brought over, or if the mod is already on.
+  - It tells you when a save has cars in no garage, and how to get them parked.
+  - The save editor's page has a new address.
 - **1.1.4:** the installer again. If your garages work, there is nothing to update.
   - It finds more launchers (see "Other launchers"). Not tried in the game on those yet.
   - It works again after the game's drive got another letter. Before, it stopped with an error each time.

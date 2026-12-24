@@ -8,9 +8,10 @@ if not defined FIRST goto :plain
 if "%FIRST:~0,1%"=="-" goto :options
 rem A folder was dropped. The installer reads its path itself: cmd splits one with an ^& or a comma in it.
 set TWOCAR_ARGS=%*
+set "TWOCAR_PS=%~dp0scripts\install.ps1"
 setlocal EnableDelayedExpansion
 set "TWOCAR_LINE=!CMDCMDLINE!"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install.ps1" -Dropped
+powershell -NoProfile -ExecutionPolicy Bypass -File "!TWOCAR_PS!" -Dropped
 goto :end
 :options
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install.ps1" %*

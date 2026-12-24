@@ -1,6 +1,7 @@
 # Two-Car Garages installer. Run "Install Two-Car Garages.bat", or:
 #   powershell -ExecutionPolicy Bypass -File install.ps1 [-GameDir <folder>] [-ModsFolder <folder>,...]
-#     [-SavesFolder <folder>,...] [-Folder <launcher folder>] [-Dropped] [-Manual] [-NoAutoDetect] [-SkipSaves] [-DryRun] [-Yes]
+#     [-SavesFolder <folder>,...] [-Folder <launcher folder>] [-Dropped] [-Manual] [-NoAutoDetect] [-SkipSaves] [-SavesOnly] [-DryRun] [-Yes]
+# "Fix My Saves.bat" is this script with -SavesOnly: it upgrades the saves and leaves the mods folders and the game alone.
 param(
   [string]$GameDir,
   [string[]]$ModsFolder = @(),
@@ -10,6 +11,7 @@ param(
   [switch]$Manual,
   [switch]$NoAutoDetect,
   [switch]$SkipSaves,
+  [switch]$SavesOnly,
   [switch]$DryRun,
   [switch]$Yes
 )
@@ -20,24 +22,28 @@ $Helper = Join-Path $PSScriptRoot 'twocar.js'
 # Something was dropped onto the .bat. Windows puts quotes around it only when it has a space, so cmd splits a path with
 # an & or a comma in it: the whole command line still has it.
 if ($Dropped) {
-  $tries = @(); if ("$env:TWOCAR_LINE" -match '(?i)Install Two-Car Garages\.bat"?\s+(.+)$') { $t = $Matches[1].Trim(); $tries += $t, ($t -replace '"$', '') }
+  $tries = @(); if ("$env:TWOCAR_LINE" -match '(?i)(?:Install Two-Car Garages|Fix My Saves)\.bat"?\s+(.+)$') { $t = $Matches[1].Trim(); $tries += $t, ($t -replace '"$', '') }
   $tries += "$env:TWOCAR_ARGS"
   foreach ($t in $tries) { $t = $t.Trim('"', ' '); if ($t -and $t.IndexOfAny([IO.Path]::GetInvalidPathChars()) -lt 0 -and (Test-Path -LiteralPath $t)) { $Folder = $t; break } }
   if (-not $Folder) { Write-Host 'What you dropped could not be read. You can drag it into this window in a moment.' -ForegroundColor Yellow }
 }
+if ($SavesOnly -and $SkipSaves) { Stop-Install '-SavesOnly and -SkipSaves together leave nothing to do.' }
 Enter-Lock
 $garageList = (Get-Content -LiteralPath $Garages -Raw | ConvertFrom-Json).garages
 
-Write-Host "Two-Car Garages ${ModVersion}: makes $($garageList.Count) one-car garages hold two cars (GTA VI 1.0.2.1, story mode)."
+if ($SavesOnly) { Write-Host "Two-Car Garages ${ModVersion}, save fixer: gets your saves ready for the mod. Every save is backed up first." }
+else { Write-Host "Two-Car Garages ${ModVersion}: makes $($garageList.Count) one-car garages hold two cars (GTA VI 1.0.2.1, story mode)." }
 if ($DryRun) { Write-Warn 'Dry run: downloads its tools, builds and checks everything; changes no mods folder and no save.' } else { Assert-GameClosed }
 
 # ---- 1. the game ---------------------------------------------------------------------------------------------
+if (-not $SavesOnly) {
 Write-Step 'Game folder'
 $game = Find-GameDir $GameDir
 if (-not $game -or -not (Test-Path -LiteralPath (Join-Path $game 'game_scarlett_master.exe'))) { Stop-Install 'no game folder (the one with game_scarlett_master.exe).' }
 $story = Join-Path $game 'pack\story000\story000.rpf'
 if (-not (Test-Path -LiteralPath $story)) { Stop-Install "no pack\story000\story000.rpf in $game." }
 Write-Ok $game
+}
 
 # ---- 2. where to install -------------------------------------------------------------------------------------
 Write-Step 'Finding your launchers'
@@ -96,6 +102,13 @@ function Add-Other($dir, $name) {
   foreach ($d in $dirs) { Add-Saves (Join-Path $d 'data') $name }
   if ($name -eq "Bogdy's VIctory") { Add-Saves (Join-Path $env:LOCALAPPDATA 'VIctoryBogdy\data') $name }
 }
+# Just a mods folder was given: its launcher's saves are usually in the data folder beside it.
+function Add-ModsOnly($p, $label) {
+  Add-Unique $mods $p $label
+  $k = $saves.Count; $d = Join-Path (Split-Path ([IO.Path]::GetFullPath($p).TrimEnd('\'))) 'data'
+  Add-Saves $d $label
+  if ($saves.Count -eq $k -and -not (Test-Path -LiteralPath $d) -and -not $SavesOnly -and -not $SkipSaves) { Write-Note "no saves folder beside $p. Make sure the saves you play with are in the list." }
+}
 # A folder (or a program, or a shortcut to one) the player gave: a mods folder, a launcher's folder or a saves folder.
 function Add-Given($p, $label) {
   if (Test-Path -LiteralPath $p -PathType Leaf) {
@@ -105,7 +118,8 @@ function Add-Given($p, $label) {
   }
   if (-not $p -or -not (Test-Path -LiteralPath $p)) { return }
   $p = [IO.Path]::GetFullPath($p)
-  if ((Split-Path $p -Leaf) -ieq 'mods') { Add-Unique $mods $p $label; return }
+  if ((Split-Path $p -Leaf) -ieq 'mods') { Add-ModsOnly $p $label; return }
+  if ([IO.File]::Exists((Join-Path $p 'game_scarlett_master.exe'))) { Add-Saves (Join-Path $p 'data') $label; $isLauncher = $true }   # the game's folder: only saves can be there
   foreach ($d in @($p, (Join-Path $p 'bin'))) {
     foreach ($n in @('vodka.exe', 'larp-launcher.exe', 'larp.exe')) { if (Test-Path -LiteralPath (Join-Path $d $n)) { Add-Launcher $d $n; $isLauncher = $true } }
     foreach ($n in $OtherExes.Keys) { if (Test-Path -LiteralPath (Join-Path $d $n)) { Add-Other $d $OtherExes[$n]; $isLauncher = $true } }
@@ -152,10 +166,15 @@ if (-not $NoAutoDetect) {
     Add-Unique $mods $m "$($h[0]), not tried with this mod yet"; Add-Saves (Join-Path $dir 'data') $h[0]
     $noMods.Remove($h[0])
   }
-  Add-Saves (Join-Path $game 'data') 'beside the game (VODKA)'
+  $beside = @($game)
+  if ($SavesOnly) {                                      # no game was looked up: every place it may be, without asking
+    $beside = @($GameDir) + @(Find-Programs | Where-Object { $_.Name -ieq 'game_scarlett_master.exe' } | ForEach-Object Folder)
+    try { $beside += (Get-Content -LiteralPath (Join-Path $App 'config.json') -Raw -ErrorAction Stop | ConvertFrom-Json).GameDir } catch { }
+  }
+  foreach ($g in $beside) { if ($g) { Add-Saves (Join-Path $g 'data') 'beside the game (VODKA)' } }
 }
 # (powershell -File passes "a,b" as one string: split lists here)
-foreach ($m in ($ModsFolder | ForEach-Object { $_ -split '[,;]' } | Where-Object { $_.Trim() })) { Add-Unique $mods $m.Trim() 'given with -ModsFolder' }
+foreach ($m in ($ModsFolder | ForEach-Object { $_ -split '[,;]' } | Where-Object { $_.Trim() })) { Add-ModsOnly $m.Trim() 'given with -ModsFolder' }
 if ($Folder) {
   $n = $mods.Count; $k = $saves.Count; Add-Given $Folder.Trim('"', ' ') 'the folder you dropped'
   if ($mods.Count -eq $n -and $saves.Count -eq $k) { Write-Note "the folder you dropped adds nothing: it was found already (see the list), or it isn't a launcher's folder." }
@@ -165,40 +184,50 @@ foreach ($s in ($SavesFolder | ForEach-Object { $_ -split '[,;]' } | Where-Objec
 
 function Show-Plan {
   Write-Host ''
-  Write-Host 'The mod goes into these mods folders:'
-  if ($mods.Count -eq 0) { Write-Warn '(none found)' } else { $mods | ForEach-Object { Write-Note ($_ + '   [' + $labels[$_.ToLower()] + ']') } }
+  if (-not $SavesOnly) { Write-Host 'The mod goes into these mods folders:' }
+  if ($SavesOnly) { }
+  elseif ($mods.Count -eq 0) { Write-Warn '(none found)' } else { $mods | ForEach-Object { Write-Note ($_ + '   [' + $labels[$_.ToLower()] + ']') } }
   Write-Host ('These saves folders get their garages upgraded. Each is backed up first, to ' + (Join-Path $App 'save-backups') + ':')
   if ($SkipSaves) { Write-Warn '(skipped: -SkipSaves)' } elseif ($saves.Count -eq 0) { Write-Warn '(none found)' } else { $saves | ForEach-Object { Write-Note ($_ + '   [' + $labels[$_.ToLower()] + ']') } }
 }
 Show-Plan
-foreach ($n in $noMods.Keys) { Write-Warn "$n was found in $($noMods[$n]), but it has no mods folder. If it can load mods, make a folder called mods there and run this again." }
-if (-not $NoAutoDetect -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Leonida'))) { Write-Note "Mandy (Leonida) can't load this mod: it only takes mods made for it." }
+if (-not $SavesOnly) { foreach ($n in $noMods.Keys) { Write-Warn "$n was found in $($noMods[$n]), but it has no mods folder. If it can load mods, make a folder called mods there and run this again." } }
+if (-not $SavesOnly -and -not $NoAutoDetect -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Leonida'))) { Write-Note "Mandy (Leonida) can't load this mod: it only takes mods made for it." }
 if (-not $Yes) {
   Write-Host ''
-  if ($mods.Count) { Write-Host 'Is your launcher in the list? Then just press Enter.' -ForegroundColor Cyan }
+  if ($SavesOnly) { Write-Host $(if ($saves.Count) { 'Are the saves you play with in the list? Then just press Enter.' } else { 'Your saves were not found.' }) -ForegroundColor Cyan }
+  elseif ($mods.Count) { Write-Host 'Are your launcher and the saves you play with in the lists? Then just press Enter.' -ForegroundColor Cyan }
   else { Write-Host 'Your launcher was not found.' -ForegroundColor Cyan }
   Write-Host "Is it missing? Drag its folder (the one with vodka.exe, larp.exe...) from Explorer into this window and press Enter."
   Write-Host 'The same goes for a mods or saves folder you keep somewhere else.'
-  Write-Host 'Does that not work either? Type M: then you get a folder to copy into your mods folder yourself.'
+  if (-not $SavesOnly) { Write-Host 'Does that not work either? Type M: then you get a folder to copy into your mods folder yourself.' }
   while ($true) {
     $p = (Read-Host 'Drag a folder here, or press Enter to continue').Trim('"', "'", ' ')
-    if (-not $p) { if ($mods.Count) { break }; if ((Read-Host 'There is no mods folder to install into yet. Stop here? (Y/N)') -match '^[Yy]') { Write-Host 'Cancelled: nothing was changed.'; exit 0 }; continue }
-    if ($p -ieq 'm') { Add-Unique $mods $byHand 'for you to copy by hand'; Write-Ok "it will be made in: $byHand"; continue }
+    if (-not $p) { if (($SavesOnly -and $saves.Count) -or (-not $SavesOnly -and $mods.Count)) { break }; if ((Read-Host $(if ($SavesOnly) { 'There is no saves folder yet. Stop here? (Y/N)' } else { 'There is no mods folder to install into yet. Stop here? (Y/N)' })) -match '^[Yy]') { Write-Host 'Cancelled: nothing was changed.'; exit 0 }; continue }
+    if ($p -ieq 'm' -and -not $SavesOnly) { Add-Unique $mods $byHand 'for you to copy by hand'; Write-Ok "it will be made in: $byHand"; continue }
     Write-Note 'checking it...'
     if (-not (Test-Path -LiteralPath $p)) { Write-Warn "no such folder: $p"; continue }
-    if (Test-Path -LiteralPath (Join-Path $p 'game_scarlett_master.exe')) { Write-Warn "that is the game's folder. Your launcher's folder is needed: the one with vodka.exe, larp.exe or the like."; continue }
+    if (-not $SavesOnly -and (Test-Path -LiteralPath (Join-Path $p 'game_scarlett_master.exe'))) { Write-Warn "that is the game's folder. Your launcher's folder is needed: the one with vodka.exe, larp.exe or the like."; continue }
     $n = $mods.Count; $k = $saves.Count; $noMods.Clear()
     Add-Given $p 'added by you'
-    if ($noMods.Count) { Write-Warn "that launcher has no mods folder. If it can load mods, make a folder called mods in it, then drag it here again."; continue }
-    for ($x = $n; $x -lt $mods.Count; $x++) { Write-Ok ('added as a MODS folder: ' + $mods[$x]) }
+    if ($noMods.Count -and -not $SavesOnly) { Write-Warn "that launcher has no mods folder. If it can load mods, make a folder called mods in it, then drag it here again."; continue }
+    if (-not $SavesOnly) { for ($x = $n; $x -lt $mods.Count; $x++) { Write-Ok ('added as a MODS folder: ' + $mods[$x]) } }
     for ($x = $k; $x -lt $saves.Count; $x++) { Write-Ok ('added as a SAVES folder: ' + $saves[$x]) }
-    if ($mods.Count -eq $n -and $saves.Count -eq $k) { Write-Warn "nothing new there: it is in the list already, or it isn't a launcher's, mods or saves folder." }
+    if ($SavesOnly -and $saves.Count -eq $k) { Write-Warn 'no new saves folder there: it is in the list already, or it is not a saves folder or a launcher with one.' }
+    elseif ($mods.Count -eq $n -and $saves.Count -eq $k) { Write-Warn "nothing new there: it is in the list already, or it isn't a launcher's, mods or saves folder." }
   }
   Write-Host ''
   Write-Host 'The final list (check the folders you added are in it):' -ForegroundColor Cyan
   Show-Plan
 }
+if ($SavesOnly) {
+  if (-not $saves.Count) { Stop-Install "no saves folder was found. Drop your launcher's folder, or its saves folder, onto Fix My Saves.bat." }
+  if (-not $Yes -and (Read-Host 'Back up and fix these saves now? (Y/N)') -notmatch '^[Yy]') { Write-Host 'Cancelled: nothing was changed.'; exit 0 }
+} else {
 if ($mods.Count -eq 0) { Stop-Install "no launcher was found. Drop your launcher's folder (the one with vodka.exe, larp.exe or the like) onto Install Two-Car Garages.bat." }
+if ($SkipSaves -and -not $Yes -and -not $DryRun -and (Read-Host "Saves are skipped. Are the ones you play with upgraded already, or haven't you played yet? (Y/N)") -notmatch '^[Yy]') {
+  Stop-Install 'run this again without -SkipSaves: it upgrades your saves first.'
+}
 Write-Host ''
 Write-Note 'The mod adds about 10 MB to each mods folder: two small edited archives, which the mod loader gives the'
 Write-Note 'game as loose files. Nothing of the game is rebuilt. (Version 1.0.x wrote a 20 GB archive copy; it is removed.)'
@@ -206,13 +235,17 @@ if (-not $Yes) {
   $a = Read-Host 'Install now? (Y/N)'
   if ($a -notmatch '^[Yy]') { Write-Host 'Cancelled: nothing was changed.'; exit 0 }
 }
+}
 
 # ---- 3. tools ---------------------------------------------------------------------------------------------------
 Write-Step 'Tools'
 New-Item -ItemType Directory -Force $App | Out-Null
-$vicerpf = Get-Vicerpf; Write-Ok "vicerpf: $vicerpf"
-$loader = Get-Loader; Write-Ok "mod loader ${LoaderVersion}: $loader"
+if (-not $SavesOnly) {
+  $vicerpf = Get-Vicerpf; Write-Ok "vicerpf: $vicerpf"
+  $loader = Get-Loader; Write-Ok "mod loader ${LoaderVersion}: $loader"
+}
 $node = Get-Node; Write-Ok "Node.js: $node"
+if (-not $SavesOnly) {
 $exe = Join-Path $game 'game_scarlett_master.exe'
 Save-Json @{ GameDir = $game } (Join-Path $App 'config.json')
 
@@ -260,8 +293,135 @@ foreach ($pair in @(@('catalog_sp.zmt.xml', $editCat), @('realestate_data.zmt.xm
   }
 }
 Write-Ok ('built and checked: two archives, {0:N1} MB' -f (((Get-Item -LiteralPath $newCat).Length + (Get-Item -LiteralPath $newRea).Length) / 1MB))
+}
 
-# ---- 5. install into each mods folder --------------------------------------------------------------------------
+# ---- 5. saves, before the mod goes in ------------------------------------------------------------------------------
+# With the mod's files on, a save whose garages are still garage_01 loses cars: the game picks the second spot, which such a
+# garage doesn't have, and the car you switch out of ends up in no garage (tested in the game, 2026-12-23). So every save is
+# checked first, then upgraded, and the mod's files go in last. The other way round (save upgraded, files off) loses nothing.
+# Said at every stop before the mod goes in: an earlier version may still be on.
+function Stop-BeforeMod($t, [switch]$Quiet) {
+  $rec = Read-Record
+  $on = @(@($mods) + @($rec.Mods | ForEach-Object { $_.Path }) | Where-Object { $_ -and ((Test-Path -LiteralPath (Join-Path $_ $LooseRel)) -or (Test-Path -LiteralPath (Join-Path $_ $ArchiveRel))) } | Sort-Object -Unique)
+  if ($on.Count) {
+    Write-Host ''
+    Write-Warn 'The mod from an earlier install is still on in:'; $on | ForEach-Object { Write-Warn "   $_" }
+    Write-Warn "Don't play a save that isn't upgraded with it. Until this works, you can turn the mod off with Uninstall Two-Car Garages.bat."
+  }
+  if ($Quiet) { Write-Host $t; exit 2 }
+  Stop-Install $t
+}
+$risk = "With the mod on, a save that isn't upgraded can lose track of your cars: they end up in no garage."
+$savesState = if ($SkipSaves) { 'skipped' } elseif (-not $saves.Count) { 'none' } else { 'ok' }
+if ($savesState -eq 'ok') {
+  Write-Step 'Upgrading the garages you own in your saves'
+  $modState = 'Nothing was changed.'
+  $html = Join-Path $App 'editor.html'; $core = Join-Path $App 'savecore'
+  & $node $Helper check-core $core
+  if ($LASTEXITCODE -ne 0) {
+    $changed = $false
+    foreach ($url in $EditorUrls) {                      # the next address if one is gone or has another page now
+      $code = 1
+      if (-not (Get-Download $url $html -MayFail)) { continue }
+      & $node $Helper extract-core $html $core
+      $code = $LASTEXITCODE
+      if ($code -eq 0) { break }
+      if ($code -eq 4) { $changed = $true }
+    }
+    if ($code -ne 0 -and $changed) { Stop-BeforeMod "the save editor this needs for your saves has changed, so your saves were not touched. $modState Look for a newer version of Two-Car Garages." }
+    if ($code -ne 0) { Stop-BeforeMod "could not prepare the save editor core (see above), so your saves were not touched. $modState Check your internet connection and run this again." }
+  }
+  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'; $n = 0
+  $storySaves = $false; $notReady = @(); $withStory = @(); $unwritten = $false
+  Write-Note 'checking every save first, about 10 seconds for each...'
+  foreach ($s in $saves) {
+    Write-Note $s
+    if (-not $DryRun) {
+      Assert-GameClosed @($s)
+      & $node $Helper recover $s                        # an earlier run that was interrupted: its old save first
+      if ($LASTEXITCODE -ne 0) { Stop-Install "an earlier run was interrupted in $s and could not be sorted out. See 'Something went wrong with a save?' in the README." }
+    }
+    & $node $Helper saves $core $s $Garages
+    $code = $LASTEXITCODE
+    if (@(0, 2, 5) -notcontains $code) { Stop-BeforeMod "checking $s failed (see above). $modState" }
+    if ($code -ne 5) { $storySaves = $true; $withStory += $s }
+    if ($code -eq 2) { $savesState = 'partly'; $notReady += $s }
+  }
+  if ($notReady.Count -and $SavesOnly) { Write-Warn "Some saves or garages can't be fixed: see 'left alone' above. $risk Don't play those." }
+  elseif ($notReady.Count) {
+    Write-Warn "Some saves or garages can't be upgraded: see 'left alone' above. $risk"
+    if (-not $DryRun) {
+      if ($Yes) { Stop-BeforeMod "this version was not installed. $modState To install it anyway, run this without -Yes." }
+      if ((Read-Host "Install anyway? Then don't play the saves that were left alone. (Y/N)") -notmatch '^[Yy]') { Stop-BeforeMod 'Stopped: nothing was changed.' -Quiet }
+    }
+  }
+  foreach ($s in $withStory) {
+    if ($DryRun) { continue }
+    Write-Note $s
+    Assert-GameClosed @($s)
+    # A short name (Windows paths end at 260 characters, saves have long ones); a text file says where it came from. It
+    # is called .incomplete until it is checked.
+    $n++; $backup = Join-Path $App ("save-backups\$stamp-$n-" + [guid]::NewGuid().ToString('N').Substring(0, 6)); $part = "$backup.incomplete"
+    New-Item -ItemType Directory -Force (Split-Path $backup) | Out-Null
+    try {
+      Copy-Item -LiteralPath $s $part -Recurse
+      $from = @(Get-ChildItem -LiteralPath $s -Recurse -File -Force); $to = @(Get-ChildItem -LiteralPath $part -Recurse -File -Force)
+      if ($from.Count -ne $to.Count) { throw 'the copy is not complete' }
+      foreach ($f in $from) {
+        $c = $part + $f.FullName.Substring($s.Length)
+        if ((Get-FileHash -LiteralPath $f.FullName).Hash -ne (Get-FileHash -LiteralPath $c).Hash) { throw "$($f.Name) was not copied right" }
+      }
+      if (Test-Path -LiteralPath $backup) { throw "$backup exists already" }
+      Set-Content -LiteralPath "$backup.txt" -Value "Copy of $s" -Encoding UTF8
+      [IO.Directory]::Move($part, $backup)
+    } catch { Stop-Install "could not back up $s ($($_.Exception.Message)), so it was left as it was, and nothing after it was done. Run this again." }
+    Write-Note "backed up to $backup"
+    Write-Note 'upgrading, about 10 seconds for each save. Please leave this window open...'
+    & $node $Helper saves $core $s $Garages --write
+    switch ($LASTEXITCODE) {
+      0 { }
+      2 { $savesState = 'partly'; if ($notReady -notcontains $s) { $unwritten = $true }; Write-Warn 'some saves or garages were left alone (see above).' }
+      3 { Stop-Install "a save in $s could not be written, nor its old files put back. Close every program that uses your saves and run this again: it puts them back. If that doesn't work, copy everything in $backup over what is in $s, then run Fix My Saves.bat before you play." }
+      4 { Stop-Install "the save editor files could not be read, so no garages were upgraded in $s. Run this again." }
+      { $_ -eq 5 -or $_ -eq 6 } { $savesState = 'partly'; $unwritten = $true; Write-Warn 'a save could not be written, so it was left as it was (see above).' }
+      default { Stop-Install "upgrading the saves in $s stopped unexpectedly (see above). Run this again: it sorts out anything left unfinished. A backup is in $backup." }
+    }
+  }
+  if ($unwritten -and -not $SavesOnly) {                  # it was fine a moment ago: something has it open
+    Write-Warn "Close every program that uses your saves (cloud sync, save tools) and run this again. $risk"
+    if ($Yes) { Stop-BeforeMod 'this version was not installed. The other saves are upgraded, which does no harm.' }
+    if ((Read-Host "Install anyway? Then don't play the saves that were left alone. (Y/N)") -notmatch '^[Yy]') { Stop-BeforeMod 'Stopped: the mod was not installed. The other saves are upgraded, which does no harm.' -Quiet }
+  }
+  if (-not $storySaves) { $savesState = 'nostory' }
+  $noStory = @($saves | Where-Object { $withStory -notcontains $_ })
+}
+function Show-NoStory { if ($noStory.Count) { Write-Warn 'No story saves were found in these. If you play there, run this again and drag the right saves folder in:'; $noStory | ForEach-Object { Write-Warn "   $_" } } }
+if ($SavesOnly) {
+  Write-Host ''
+  if ($savesState -eq 'nostory') { Write-Warn 'No story saves were found in these folders, so there was nothing to fix. Run this again and drag in the saves folder you play with.'; exit 1 }
+  if ($DryRun) { Write-Host 'Dry run finished: no save was changed.' -ForegroundColor Green }
+  elseif ($savesState -eq 'ok') {
+    Write-Host 'Done: the saves in these folders are ready for Two-Car Garages:' -ForegroundColor Green
+    $withStory | ForEach-Object { Write-Host "   $_" }
+    Write-Host 'The mod itself is not touched. If it is not installed yet, run Install Two-Car Garages.bat.'
+  } else { Write-Warn "Finished, but some saves or garages are NOT ready: see 'left alone' above. $risk Don't play those." }
+  if (-not $DryRun) { Write-Host 'Save backups are in:'; Write-Host "   $(Join-Path $App 'save-backups')" }
+  Show-NoStory
+  if ($savesState -eq 'partly') { exit 2 }
+  exit 0
+}
+if (-not $DryRun -and $savesState -ne 'ok' -and $savesState -ne 'partly') {
+  $what = switch ($savesState) { 'skipped' { 'Your saves are skipped.' } 'none' { 'No saves folder was found.' } default { 'No story saves were found.' } }
+  Write-Warn "$what $risk"
+  if ($savesState -ne 'skipped') {
+    if ($Yes) { Stop-BeforeMod 'this version was not installed. Name your saves folder with -SavesFolder <folder>, or add -SkipSaves if you have not played yet.' }
+    if ((Read-Host 'Have you already played the story in this launcher? (Y/N)') -notmatch '^[Nn]') {
+      Stop-BeforeMod "your saves have to be upgraded first, so this version was not installed. Run this again and drag your saves folder into the window when it asks."
+    }
+  }
+}
+
+# ---- 6. install into each mods folder (after the saves: see 5) --------------------------------------------------------------------------
 # 1.0.x wrote a rebuilt 20 GB story000.rpf (vicerpf mod install) or a hard link to one: take it out of this folder.
 function Remove-OldArchive($m, $prev) {
   $mj = Join-Path $m 'vicerpf\mods.json'
@@ -346,65 +506,7 @@ if (-not $DryRun) {
     $why = if ($_.Exception -is [UnauthorizedAccessException]) { 'If it is under Program Files, run the installer as administrator.' } else { 'Close the game, its launcher and anything else that uses this folder, then run this again.' }
     $failed += "$m : a file there could not be written ($($_.Exception.Message)). $why"; Write-Warn $failed[-1]
   } }
-  if ($failed.Count -eq $mods.Count) { Stop-Install 'the mod could not be installed: see above.' }
-}
-
-# ---- 6. saves -------------------------------------------------------------------------------------------------------
-$savesState = if ($SkipSaves) { 'skipped' } elseif (-not $saves.Count) { 'none' } else { 'ok' }
-if ($savesState -eq 'ok') {
-  Write-Step 'Upgrading the garages you own in your saves'
-  $modState = if ($DryRun) { 'This was a dry run.' } else { 'The mod itself is installed; garages you already own stay one-car for now.' }
-  $html = Join-Path $App 'editor.html'; $core = Join-Path $App 'savecore'
-  & $node $Helper check-core $core
-  if ($LASTEXITCODE -ne 0) {
-    Get-Download $EditorUrl $html
-    & $node $Helper extract-core $html $core
-    if ($LASTEXITCODE -eq 4) { Stop-Install "the save editor this needs for your saves has changed, so your saves were not touched. $modState Look for a newer version of Two-Car Garages." }
-    if ($LASTEXITCODE -ne 0) { Stop-Install "could not prepare the save editor core (see above), so your saves were not touched. $modState Run this again later for the saves." }
-  }
-  $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'; $n = 0
-  $storySaves = $false
-  foreach ($s in $saves) {
-    Write-Note $s
-    if ($DryRun) {
-      & $node $Helper saves $core $s $Garages
-      if ($LASTEXITCODE -ne 5) { $storySaves = $true }
-      if ($LASTEXITCODE -eq 2) { $savesState = 'partly' } elseif (@(0, 5) -notcontains $LASTEXITCODE) { Stop-Install "checking $s failed (see above)." }
-      continue
-    }
-    Assert-GameClosed @($s)
-    & $node $Helper recover $s                          # an earlier run that was interrupted: its old save first
-    if ($LASTEXITCODE -ne 0) { Stop-Install "an earlier run was interrupted in $s and could not be sorted out. See 'Something went wrong with a save?' in the README." }
-    # A short name (Windows paths end at 260 characters, saves have long ones); a text file says where it came from. It
-    # is called .incomplete until it is checked.
-    $n++; $backup = Join-Path $App ("save-backups\$stamp-$n-" + [guid]::NewGuid().ToString('N').Substring(0, 6)); $part = "$backup.incomplete"
-    New-Item -ItemType Directory -Force (Split-Path $backup) | Out-Null
-    try {
-      Copy-Item -LiteralPath $s $part -Recurse
-      $from = @(Get-ChildItem -LiteralPath $s -Recurse -File -Force); $to = @(Get-ChildItem -LiteralPath $part -Recurse -File -Force)
-      if ($from.Count -ne $to.Count) { throw 'the copy is not complete' }
-      foreach ($f in $from) {
-        $c = $part + $f.FullName.Substring($s.Length)
-        if ((Get-FileHash -LiteralPath $f.FullName).Hash -ne (Get-FileHash -LiteralPath $c).Hash) { throw "$($f.Name) was not copied right" }
-      }
-      if (Test-Path -LiteralPath $backup) { throw "$backup exists already" }
-      Set-Content -LiteralPath "$backup.txt" -Value "Copy of $s" -Encoding UTF8
-      [IO.Directory]::Move($part, $backup)
-    } catch { Stop-Install "could not back up $s ($($_.Exception.Message)), so no garages were upgraded there. The mod itself is installed." }
-    Write-Note "backed up to $backup"
-    Write-Note 'upgrading, about 10 seconds for each save. Please leave this window open...'
-    & $node $Helper saves $core $s $Garages --write
-    if ($LASTEXITCODE -ne 5) { $storySaves = $true }
-    switch ($LASTEXITCODE) {
-      0 { }
-      2 { $savesState = 'partly'; Write-Warn 'some saves or garages were left alone (see above); those garages stay one-car.' }
-      3 { Stop-Install "a save in $s could not be written, nor its old files put back. Close every program that uses your saves and run this again: it puts them back. If that doesn't work, copy everything in $backup over what is in $s." }
-      4 { Stop-Install "the save editor files could not be read, so no garages were upgraded in $s. Run this again." }
-      5 { }
-      default { Stop-Install "upgrading the saves in $s stopped unexpectedly (see above). Run this again: it sorts out anything left unfinished. A backup is in $backup." }
-    }
-  }
-  if (-not $storySaves) { $savesState = 'nostory' }
+  if ($failed.Count -eq $mods.Count) { Stop-Install ('the mod could not be put into any mods folder: see above.' + $(if ($savesState -eq 'ok') { ' Your saves are ready for it already, so just run this again.' } else { ' Run this again.' })) }
 }
 
 Write-Host ''
@@ -418,14 +520,16 @@ if ($failed.Count) { Write-Warn 'But not in every folder:'; $failed | ForEach-Ob
 if ($mods | Where-Object { $_ -ieq $byHand }) { Write-Warn "One step is left for you: copy everything in '$byHand' (the loose folder and vicerpf_mods.dll) into your launcher's mods folder." }
 switch ($savesState) {
   'ok' { Write-Host 'The garages from the list that you own are two-car garages now, in the saves in:' }
-  'partly' { Write-Warn 'Not every save or garage could be upgraded (see above). The saves looked at are in:' }
-  'skipped' { Write-Warn 'Your saves were skipped, so garages you already own stay one-car until you run this without -SkipSaves.' }
-  'nostory' { Write-Warn 'No story saves were found, so there was nothing to upgrade. If you have some, run this again and paste your saves folder.' }
-  'none' { Write-Warn 'No saves folder was found, so garages you already own stay one-car. Run this again and paste your saves folder.' }
+  'partly' { Write-Warn "Not every save could be upgraded: don't play the ones that were left alone (see above). The saves looked at are in:" }
+  'skipped' { Write-Warn "Your saves were skipped. $risk Run this again without -SkipSaves before you play a save from before today." }
+  'nostory' { Write-Warn "No story saves were found, so there was nothing to upgrade. $risk If you have some, run this again and drag your saves folder in before you play." }
+  'none' { Write-Warn "No saves folder was found. $risk If you have saves, run this again and drag your saves folder in before you play." }
 }
 if ($savesState -eq 'ok' -or $savesState -eq 'partly') {
-  $saves | ForEach-Object { Write-Host "   $_" }
-  Write-Host 'Do you play with saves in another folder? Run this again and paste that folder. Save backups are in:'
+  $withStory | ForEach-Object { Write-Host "   $_" }
+  Show-NoStory
+  Write-Host 'Do you add, download or restore a save later, or play with saves in another folder? Run this again before you play it.'
+  Write-Host 'Save backups are in:'
   Write-Host "   $(Join-Path $App 'save-backups')"
 }
 $into = ($mods | ForEach-Object { $labels[$_.ToLower()] }) -join ' '
