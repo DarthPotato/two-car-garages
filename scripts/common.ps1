@@ -4,7 +4,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $ModName = 'twocar-garages'
-$ModVersion = '1.1.8'
+$ModVersion = '1.1.9'
 $App = Join-Path $env:LOCALAPPDATA 'TwoCarGarages'          # tools, the built mod, save backups, the install record
 $Record = Join-Path $App 'installed.json'
 $ArchiveRel = 'rpf\pack\story000\story000.rpf'              # 1.0.x: the rebuilt 20 GB archive, under a mods folder
@@ -16,27 +16,36 @@ $LooseFiles = @('story000\data\itemdatabase\catalog_sp.rpf', 'story000\levels\am
 $VicerpfVersion = 'v0.5.0'
 $VicerpfUrl = "https://github.com/0x000NULL/vicerpf/releases/download/$VicerpfVersion/vicerpf-$VicerpfVersion-windows-x64.zip"
 $VicerpfSha256 = '3b998d65694b0b0a17f694053369ccef1c5ca83e520cd9be02b4f036f0f8c1ed'
-# vicerpf-modloader 0.2 reads loose files (mods\loose\<mod>\<mount>\<path>) without rebuilding any archive.
-$LoaderVersion = 'v0.2.1'
+# vicerpf-modloader 0.2 reads loose files (mods\loose\<mod>\<mount>\<path>) without rebuilding any archive. 0.2.7 is the first
+# official one that works in larp-more-better, which maps the game before it loads the mods.
+$LoaderVersion = 'v0.2.7'
 $LoaderUrl = "https://github.com/0x000NULL/vicerpf-modloader/releases/download/$LoaderVersion/vicerpf_mods.dll"
-$LoaderSha256 = '342c9e718b0dc9620e2ac4603783f467f84d5818d8e1c18af46782f7485c58bb'
-# Official loaders older than that one, which the installer may replace with it (anything else is left alone).
+$LoaderSha256 = '16e38cc67bef19b324ff9493ecbf9af4e2be0d38d78164de951ebe27ca143424'
+# Official loaders older than that one. They do nothing in larp-more-better, so there they are replaced. Elsewhere 0.2.1 and newer
+# are fine, and are only updated if this installer put them there.
 $OlderLoaders = @{
   '0d09b392b65ce32cadcd727a5a9a7bc158ed28572deb2f0e100a0cea0310ea69' = 'v0.1.0'
   '7914c16d3349c9a123355cc4f73e91dd1a6ff98d6b621649fe9865c31ba44de2' = 'v0.1.1'
   '6e7fdf778cfdf6bfda37163cb4cfe75550572338e2643a6ba6164bf11c8a008f' = 'v0.2.0'
-}
-# Newer official loaders: fine as they are.
-$NewerLoaders = @{
+  '342c9e718b0dc9620e2ac4603783f467f84d5818d8e1c18af46782f7485c58bb' = 'v0.2.1'
   '2726fcc232bed54659b34a2b39702d8ca5a6cbfeb3ddfaee63c2ecf7b0229473' = 'v0.2.2'
   '525e9577c5acf8c3c684839bbc1cc7c98d0941414545eeddd3ce821baecc4062' = 'v0.2.3'
   'e4d6ed852ab97eef9cec891f29a19dd342445b5a404b7e5f0015e3ff0d7bd7c5' = 'v0.2.4'
   '345c13d16087f68435574a35525fad9b110b6db51bbcfe0513bc300c277df789' = 'v0.2.5'
   '39d4168ec53962440be1646e64f3c86f225d43780ff1a9c368ae4d6e8a11580a' = 'v0.2.6'
 }
-# larp-more-better: the same loader 0.2.1 with the fix it needs there (vicerpf-modloader pull request 1), in this package.
-$LmbLoader = Join-Path (Split-Path $PSScriptRoot) 'loader\vicerpf_mods.dll'
-$LmbLoaderSha256 = '9b264f47cea4e313d4eec45efa6432c344f32ff1bdd47f422fdf041ea2df91f8'
+$NoLooseLoaders = @('v0.1.0', 'v0.1.1')                    # these can't read loose files at all
+# The first one that works in larp-more-better. Not the same thing as $LoaderVersion once that is newer.
+$LmbLoader = 'v0.2.7'
+function Test-LmbLoader($version) { return [version]($version.TrimStart('v')) -ge [version]($LmbLoader.TrimStart('v')) }
+# Newer official loaders: fine as they are. None yet. One that isn't listed is known by its signature (they have one since 0.2.5).
+$NewerLoaders = @{}
+function Test-NewerLoader($f) {
+  if (-not (Test-Path -LiteralPath $f)) { return $false }
+  try { $s = Get-AuthenticodeSignature -LiteralPath $f -ErrorAction Stop; return [bool]("$($s.Status)" -eq 'Valid' -and "$($s.SignerCertificate.Subject)" -match '^CN=Ethan Aldrich,') } catch { return $false }
+}
+# Versions 1.1.2 to 1.1.8 of this mod brought their own build of 0.2.1 for larp-more-better. It works, and the official one replaces it.
+$PatchedLoaderSha256 = '9b264f47cea4e313d4eec45efa6432c344f32ff1bdd47f422fdf041ea2df91f8'
 $KeptLoader = 'vicerpf_mods.dll.before-twocar'             # the loader that was there, put back by the uninstaller
 $NodeVersion = 'v24.20.0'
 $NodeUrl = "https://nodejs.org/dist/$NodeVersion/node-$NodeVersion-win-x64.zip"
@@ -63,7 +72,7 @@ function Stop-Install($t) {
 # stops if a program has one of them in use under another name: larp and its forks keep crashes.log, beside the saves
 # folder, open while the game runs.
 function Assert-GameClosed([string[]]$SavesFolders = @()) {
-  $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(foxhound|darner|larp|larpcity|vodka|oceandrive|game_scarlett_master|kovak|minixs|justcity|leila|kestrel-next|darlinglucia|palmline|tequila|yotikz)$|^(larp-|victory|revictory|clancy)' }
+  $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(foxhound|darner|larp|larpcity|vodka|oceandrive|game_scarlett_master|kovak|minixs|justcity|leila|kestrel-next|darlinglucia|palmline|tequila|yotikz|leonida)$|^(larp-|victory|revictory|clancy)' }
   if ($running) { Stop-Install ("Close the game and its launcher first (running: " + (($running | ForEach-Object ProcessName | Select-Object -Unique) -join ', ') + ').') }
   foreach ($s in $SavesFolders) {
     if (-not $s -or -not (Test-Path -LiteralPath $s)) { continue }          # e.g. on an unplugged drive

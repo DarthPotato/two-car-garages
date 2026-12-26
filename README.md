@@ -12,7 +12,7 @@ It changes two pieces of the game's data (which garage size each property gets, 
 upgrades the garages you already own in your saves. No game files are included: the installer builds the edit from
 your own copy.
 
-**Version 1.1.8.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
+**Version 1.1.9.** Made for GTA VI 1.0.2.1 (Xbox Series build) running on PC under a compatibility
 layer (VIctory, darner, larp and its forks such as VODKA). Story mode only. Not affiliated with Rockstar Games or
 Take-Two.
 
@@ -114,7 +114,7 @@ What the installer does, in order:
 1. Finds the game folder (the one with `game_scarlett_master.exe`), your launchers' mods folders and your saves.
 2. Downloads its tools into `%LOCALAPPDATA%\TwoCarGarages\tools`, each from its official release and checked:
    [vicerpf](https://github.com/0x000NULL/vicerpf) v0.5.0 and the mod loader
-   [vicerpf-modloader](https://github.com/0x000NULL/vicerpf-modloader) v0.2.1 (both SHA-256 pinned) and, if you don't have Node.js 18 or
+   [vicerpf-modloader](https://github.com/0x000NULL/vicerpf-modloader) v0.2.7 (both SHA-256 pinned) and, if you don't have Node.js 18 or
    newer, [Node.js](https://nodejs.org) v24.20.0 (checked against nodejs.org's SHASUMS256).
 3. Takes the two small archives that hold the garage data out of your game (`catalog_sp.rpf` and `script_data.rpf`
    in the story pack), applies the garage changes, rebuilds just those two with vicerpf (about 9 MB) and checks that
@@ -132,7 +132,7 @@ What the installer does, in order:
    have played already.
 5. Puts them in each mods folder as loose files (`mods\loose\twocar-garages\story000\...`), which the mod loader
    gives the game in place of its own. Nothing of the game is rebuilt. It adds the loader where there is none, updates
-   an older official one to 0.2.1, and removes 1.0.x's 20 GB archive copy (or its shared link) if it finds it.
+   an official one that is too old for this mod (in larp-more-better: older than 0.2.7) or that this installer had added, and removes 1.0.x's 20 GB archive copy (or its shared link) if it finds it.
 
 Options for the command line (`scripts\install.ps1`): `-DryRun` (build and check everything, but change no mods folder
 and no save),
@@ -141,11 +141,10 @@ and no save),
 
 ## larp-more-better
 
-It works there since 1.1.2. The official mod loader (vicerpf-modloader) doesn't hook into larp-more-better yet, so this package
-brings a copy with the fix (`loader` folder, MIT; its README says what it is) and the installer puts it into larp-more-better's
-mods folder. An official loader that was there is kept and put back when you uninstall. The fix is waiting to be merged:
-[vicerpf-modloader#1](https://github.com/0x000NULL/vicerpf-modloader/pull/1). If a virus scanner removes that file, the
-installer says so.
+It works there since 1.1.2. The official mod loader (vicerpf-modloader) works there from v0.2.7 on, and that is what the installer puts
+in. Versions 1.1.2 to 1.1.8 of this mod brought their own build of the loader for larp-more-better. It keeps working, and this version
+replaces it with the official one, so you can update the loader like anyone else: the installer knows newer official ones by their signature and leaves them alone. An older official loader that was there is kept and put
+back when you uninstall.
 
 Garages still one-car there? Run **Check My Setup.bat** first. If the larp-more-better you start isn't in its list, drag that folder onto it,
 then onto the installer.
@@ -200,7 +199,11 @@ page), so keep its mods folder on another drive. The installer warns you.
 **Other launchers.** The installer also looks for ReVIctory, Kovak, MiniXS, Vodka-RDNA, Bogdy's VIctory, Nerr's larp, JustCity, Leila, ReVive,
 kestrel-next, DarlingLucia, Palmline, TEQUILA, yotikz, clancy-larp, and what AmericasLauncher and VILauncher build. The mod hasn't been tried in the game on these.
 Apart from ReVIctory it uses them only if they have a mods folder already. ReVIctory loads mods only with `VICTORY_MODS=1` (Launch
-Overrides), Nerr's larp only with "Load local DLL and ASI mods" on. Mandy (Leonida) and Kelvaroq can't load this mod.
+Overrides), Nerr's larp only with "Load local DLL and ASI mods" on. Kelvaroq can't load this mod.
+
+**Mandy (Leonida)?** The mod works on Mandy 2.2.0 (tried with the files copied in by hand), but the installer doesn't find it by itself yet. Drag
+two folders into its window, one after the other: `bin\mods` in Mandy's folder (make it if it isn't there), and `%LOCALAPPDATA%\leonida\data` with its
+saves. Both are needed: without the second one, your garages aren't upgraded and cars can end up in no garage.
 
 **The mod loader is switched off?** VODKA's launcher can switch mods off, and a new mod profile there starts with everything off.
 Switch `vicerpf_mods.dll` on in it.
@@ -220,6 +223,13 @@ over it brings nothing back. Then copy everything in the backup into the empty s
 Backups from before 1.1.2 have the saves folder in their name instead.
 
 ## Tested
+
+1.1.9 changes which mod loader the installer uses, and what it says about Mandy. The two mod files are the same. With the official v0.2.7,
+larp-more-better 0.8.1 and VODKA 0.9.2 read both of the mod's archives and loaded a copied save into the world (VODKA with VISE 1.0.0 and our other
+mods beside it). We didn't park a second car in those runs.
+The installer ran in stand-in launcher folders with made-up saves: with no loader, 0.1.1, 0.2.0, 0.2.1, 0.2.6, 0.2.7, our own older build, an
+unknown one and a switched-off one, most of them also over 1.1.8, and uninstalled again. For Mandy, dragging in its two folders also ran only
+in stand-in folders. The game run on Mandy had the files copied in by hand and loader 0.2.1.
 
 On VODKA and larp (larp forks), GTA VI 1.0.2.1. Port Gellhorn Station Garage held two cars, kept them through a reload
 and a death, and the door opened for the second car. Uninstalling with two cars inside: the garage went back to one
@@ -291,6 +301,11 @@ real-estate data and saves; `dev/spots-recorded.txt` is the raw recording.
 
 ## Changes
 
+- **1.1.9:** the installer puts in the official mod loader (vicerpf-modloader v0.2.7) in larp-more-better too, where it works now. The build
+  this mod used to bring for it is gone, and is replaced if you have it. The garages are the same: if yours work, you don't have to update.
+  - Other launchers get v0.2.7 too where the installer adds the loader, or had added it before.
+  - Mandy (Leonida): it works on 2.2.0, and the installer says which two folders to drag in.
+  - Newer official loaders are left alone.
 - **1.1.8:** the save fix checks both halves, and a new setup check. The two mod files are unchanged.
   - **Fix My Saves** also checks that the mod is on. If it isn't, it says so and offers to install it. Upgraded saves without the mod show
     full garages and take no new cars.

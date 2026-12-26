@@ -86,7 +86,7 @@ $victoryHome = if ($env:VICTORY_HOME) { $env:VICTORY_HOME } else { Join-Path $en
 $darnerHome = if ($env:DARNER_HOME) { $env:DARNER_HOME } else { Join-Path $env:LOCALAPPDATA 'darner' }
 $larpHome = Join-Path $env:LOCALAPPDATA 'larp'
 $lmbDirs = @{}  # mods folders that a larp-more-better uses, also when they are linked from elsewhere
-$lmbLoaderToo = ''  # a mods folder that a larp-more-better on this PC may use as well: it gets the loader that works there
+$lmbLoaderToo = ''  # a mods folder that a larp-more-better on this PC may use as well: an old loader there is replaced
 $ownSaves = @{}  # mods folders of launchers whose own saves were found
 $lmbOff = @{}   # mods folders of a larp-more-better that is set to load no mods -> what to do about it
 $lmbData = @{}  # mods folders of a larp-more-better that keeps its saves somewhere else -> where
@@ -272,7 +272,9 @@ function Get-Effective($m) {
   return $m
 }
 # A build of the loader this mod doesn't know may be fine (a newer one, say): a remark, not a problem.
-function Test-UnknownLoader($m) { $h = Get-Sha (Join-Path (Get-Effective $m) 'vicerpf_mods.dll'); return [bool]($h -and $h -ne $LmbLoaderSha256 -and -not (Test-Official $h)) }
+function Test-UnknownLoader($m) { $f = Join-Path (Get-Effective $m) 'vicerpf_mods.dll'; $h = Get-Sha $f; return [bool]($h -and $h -ne $PatchedLoaderSha256 -and -not (Test-Official $h) -and -not (Test-NewerLoader $f)) }
+# The oldest official loader that works in this mods folder.
+function Get-LoaderNeed($m) { if ($lmbDirs[$m.ToLower()] -or (Test-Lmb $m) -or $m -ieq $lmbLoaderToo -or $m -ieq $byHand) { "vicerpf-modloader $LmbLoader" } else { 'vicerpf-modloader v0.2.0' } }
 function Get-ModProblems($m) {
   $e = Get-Effective $m; $lmb = [bool]($lmbDirs[$m.ToLower()] -or (Test-Lmb $m))
   if ((Test-Path -LiteralPath (Join-Path $e $ArchiveRel)) -and -not (Test-Path -LiteralPath (Join-Path $e $LooseRel))) { return 'only a rebuilt story000.rpf is there: version 1.0.x of this mod, which needs an update, or another mod' }
@@ -284,7 +286,7 @@ function Get-ModProblems($m) {
   } else {
     $h = Get-Sha $dll
     if (-not $h) { "the mod loader (vicerpf_mods.dll) can't be read: a virus scanner or another program may be blocking it" }
-    elseif ($h -ne $LmbLoaderSha256 -and (Test-Official $h)) { if ($lmb) { "the mod loader there doesn't work in larp-more-better" } elseif (@('v0.1.0', 'v0.1.1') -contains $OlderLoaders[$h]) { 'the mod loader there is too old' } }
+    elseif ($OlderLoaders.ContainsKey($h)) { if ($lmb -and -not (Test-LmbLoader $OlderLoaders[$h])) { "the mod loader there ($($OlderLoaders[$h])) is too old for larp-more-better" } elseif ($NoLooseLoaders -contains $OlderLoaders[$h]) { 'the mod loader there is too old' } }
   }
   if ($lmbOff[$m.ToLower()]) { $lmbOff[$m.ToLower()] }
   if (($m -match '^[GT]:\\' -and $lmb) -or ($m -like 'G:\*' -and $labels[$m.ToLower()] -like '*VODKA*')) { "the game can't load the mod's files from a drive with this letter" }
@@ -308,7 +310,7 @@ function Show-Plan {
 if ($Check) { . (Join-Path $PSScriptRoot 'check.ps1'); exit 0 }
 Show-Plan
 if (-not $SavesOnly) { foreach ($n in $noMods.Keys) { Write-Warn "$n was found in $($noMods[$n]), but it has no mods folder. If it can load mods, make a folder called mods there and run this again." } }
-if (-not $SavesOnly -and -not $NoAutoDetect -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Leonida'))) { Write-Note "Mandy (Leonida) can't load this mod: it only takes mods made for it." }
+if (-not $SavesOnly -and -not $NoAutoDetect -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Leonida'))) { Write-Note "Do you play on Mandy (Leonida)? It isn't in the list by itself. Drag its bin\mods folder into this window, and then $(Join-Path $env:LOCALAPPDATA 'leonida\data') for its saves." }
 if (-not $Yes) {
   Write-Host ''
   if ($SavesOnly) { Write-Host $(if ($saves.Count) { 'Are the saves you play with in the list? Then just press Enter.' } else { 'Your saves were not found.' }) -ForegroundColor Cyan }
@@ -608,31 +610,39 @@ if (-not $DryRun) {
     # the mod loader: 0.2 or newer reads loose files
     $dll = Join-Path $m 'vicerpf_mods.dll'
     $was = if (Test-Path -LiteralPath $dll) { (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLower() } else { '' }
-    $added = [bool]($prev -and $prev.AddedLoader -and $was -eq (Get-RecordedLoader $prev))   # ours, and still the same one
-    $lmb = (Test-Lmb $m) -or $lmbDirs[$m.ToLower()] -or $m -ieq $lmbLoaderToo -or $m -ieq $byHand        # by hand: may be for larp-more-better, and that loader works everywhere
-    $use = $loader; $useHash = $LoaderSha256; $useName = $LoaderVersion
-    if ($lmb) {
-      if ((Test-Path -LiteralPath $LmbLoader) -and (Get-FileHash -LiteralPath $LmbLoader -Algorithm SHA256).Hash.ToLower() -eq $LmbLoaderSha256) { $use = $LmbLoader; $useHash = $LmbLoaderSha256; $useName = "$LoaderVersion for larp-more-better" }
-      elseif ($was -eq $LmbLoaderSha256) { $useHash = $LmbLoaderSha256 }                     # installed already: all it needs
-      else { Add-NotYet $m 'the mod loader for larp-more-better is missing from this package (did a virus scanner take it?). Unpack the zip again and run this again.'; Write-Warn "$m : loader\vicerpf_mods.dll is missing from this package (did a virus scanner take it?). Without it garages stay one-car in larp-more-better." }
-    }
+    $lmb = (Test-Lmb $m) -or $lmbDirs[$m.ToLower()] -or $m -ieq $lmbLoaderToo -or $m -ieq $byHand        # by hand: may be for larp-more-better
     # switched off in VODKA's launcher: a second copy beside it would work, but the launcher then can't switch either
     $parked = if (-not $was) { @('disabled', 'off') | Where-Object { Test-Path -LiteralPath "$dll.$_" } } else { $null }
-    $entry = [pscustomobject]@{ Path = $m; Method = 'loose'; AddedLoader = ($added -or -not ($was -or $parked)); Loader = $useHash; ByHand = ($m -ieq $byHand) }
+    $there = if ($parked) { Get-Sha "$dll.$(@($parked)[0])" } else { $was }
+    # ours, and still the same one. The build for larp-more-better only ever came from this mod.
+    $added = [bool]($there -and ($there -eq $PatchedLoaderSha256 -or ($prev -and $prev.AddedLoader -and $there -eq (Get-RecordedLoader $prev))))
+    # Loader: the one that is ours there now. The new one's hash goes in when it is in place, or a copy that fails would leave a wrong record.
+    $entry = [pscustomobject]@{ Path = $m; Method = 'loose'; AddedLoader = ($added -or -not ($was -or $parked)); Loader = $(if ($added) { $there } else { $LoaderSha256 }); ByHand = ($m -ieq $byHand) }
     [void]$installed.Add($entry); Save-Record
-    $official = if ($was -eq $LoaderSha256) { $LoaderVersion } elseif ($OlderLoaders.ContainsKey($was)) { $OlderLoaders[$was] } elseif ($NewerLoaders.ContainsKey($was)) { $NewerLoaders[$was] } else { '' }
-    if ($parked) { Add-NotYet $m ("the mod loader is switched off. Switch vicerpf_mods.dll on in your launcher's mods page." + $(if ($lmb -and (Get-FileHash -LiteralPath "$dll.$(@($parked)[0])" -Algorithm SHA256).Hash.ToLower() -ne $LmbLoaderSha256) { ' Then close the launcher and run this again, so it gets the loader that works in larp-more-better.' })); Write-Warn "$m : the mod loader (vicerpf_mods.dll) is switched off here. Switch it on in your launcher's mods page, or garages stay one-car." }
-    elseif (-not $was) { Copy-Whole $use $dll; Write-Ok "$m : mod loader $useName added" }
-    elseif ($was -eq $useHash) { }
-    elseif ($was -eq $LmbLoaderSha256) { $entry.AddedLoader = $false }                       # works everywhere
-    elseif ($lmb -and $useHash -eq $LmbLoaderSha256 -and $official) {                        # an official one does nothing there
-      if (-not $added) { Copy-Whole $dll (Join-Path $m $KeptLoader) }
-      Copy-Whole $use $dll; Write-Ok "$m : mod loader $official replaced by $useName"
+    $official = if ($OlderLoaders.ContainsKey($was)) { $OlderLoaders[$was] } elseif ($NewerLoaders.ContainsKey($was)) { $NewerLoaders[$was] } else { '' }
+    if ($parked) {
+      $again = if ($lmb -and $OlderLoaders.ContainsKey($there) -and -not (Test-LmbLoader $OlderLoaders[$there])) { ' Then close the launcher and run this again: that loader is too old for larp-more-better, and this replaces it.' }
+      Add-NotYet $m "the mod loader is switched off. Switch vicerpf_mods.dll on in your launcher's mods page.$again"
+      Write-Warn "$m : the mod loader (vicerpf_mods.dll) is switched off here. Switch it on in your launcher's mods page, or garages stay one-car."
     }
-    elseif ($OlderLoaders.ContainsKey($was)) { Copy-Whole $use $dll; Write-Ok "$m : mod loader updated from $official to $useName" }
+    elseif (-not $was) { Copy-Whole $loader $dll; Write-Ok "$m : mod loader $LoaderVersion added" }
+    elseif ($was -eq $LoaderSha256) {
+      # Put in by the player, not by an earlier run: the older one that was put aside here is out of date, and mustn't come back.
+      $aside = Join-Path $m $KeptLoader
+      if (-not $added -and (-not $prev -or (Get-RecordedLoader $prev) -ne $LoaderSha256) -and (Test-Path -LiteralPath $aside) -and (Test-Official (Get-Sha $aside))) { Remove-Item -LiteralPath $aside -Force }
+    }
+    elseif ($was -eq $PatchedLoaderSha256) { Copy-Whole $loader $dll; $entry.Loader = $LoaderSha256; Write-Ok "$m : this mod's own build of the mod loader replaced by the official $LoaderVersion" }
+    elseif ($OlderLoaders.ContainsKey($was) -and (($lmb -and -not (Test-LmbLoader $official)) -or $added -or $NoLooseLoaders -contains $official -or $official -eq 'v0.2.0')) {
+      if ($lmb -and -not $added) { Copy-Whole $dll (Join-Path $m $KeptLoader) }              # put back by the uninstaller
+      Copy-Whole $loader $dll; $entry.Loader = $LoaderSha256; Write-Ok "$m : mod loader updated from $official to $LoaderVersion"
+    }
     elseif ($official) { $entry.AddedLoader = $false; Write-Ok "$m : mod loader $official is here already" }
-    elseif ($lmb) { $entry.AddedLoader = $false; Add-NotYet $m 'another build of the mod loader is there, and it may not work in larp-more-better. If garages stay one-car, delete vicerpf_mods.dll in this folder and run this again.'; Write-Warn "$m : a mod loader this installer doesn't know is here, left alone. The official ones don't work in larp-more-better yet." }
-    else { $entry.AddedLoader = $false; Add-NotYet $m "a mod loader this installer doesn't know is there. It is fine if it is vicerpf-modloader 0.2 or newer. If garages stay one-car, delete vicerpf_mods.dll in this folder and run this again."; Write-Warn "$m : another build of the mod loader is here, left alone (loose files need vicerpf-modloader 0.2 or newer)" }
+    elseif (Test-NewerLoader $dll) { $entry.AddedLoader = $false; Write-Ok "$m : a mod loader newer than $LoaderVersion is here already" }
+    else {
+      $entry.AddedLoader = $false; $need = Get-LoaderNeed $m
+      Add-NotYet $m "a mod loader this installer doesn't know is there. It is fine if it is $need or newer. If garages stay one-car, delete vicerpf_mods.dll in this folder and run this again."
+      Write-Warn "$m : another build of the mod loader is here, left alone (this mod needs $need or newer here)"
+    }
     # these letters mean something else inside the game (seen in the launchers' code, not tried)
     if ($m -like 'G:\*' -and $labels[$m.ToLower()] -like '*VODKA*') { Add-NotYet $m "VODKA can't load this mod's files from a drive with the letter G:. Move this mods folder to another drive (with VODKA, if it is inside VODKA's folder) and run this again." }
     if ($m -match '^[GT]:\\' -and $m -ine $byHand -and ($lmbDirs[$m.ToLower()] -or (Test-Lmb $m))) { Add-NotYet $m "larp-more-better can't load this mod's files from a drive with the letter G: or T:. Move it to another drive and run this again." }

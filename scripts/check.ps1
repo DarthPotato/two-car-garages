@@ -15,9 +15,10 @@ function Out-Line($t, $color) { $report.Add((Hide-Name $t)); if ($color) { Write
 function Get-LoaderName($dll) {
   if (-not (Test-Path -LiteralPath $dll)) { return 'none' }
   $h = Get-Sha $dll; if (-not $h) { return "there, but can't be read" }
-  if ($h -eq $LmbLoaderSha256) { return "$LoaderVersion for larp-more-better" }
+  if ($h -eq $PatchedLoaderSha256) { return 'v0.2.1 for larp-more-better, from an older version of this mod' }
   if ($h -eq $LoaderSha256) { return $LoaderVersion }
   if ($OlderLoaders[$h]) { return $OlderLoaders[$h] }; if ($NewerLoaders[$h]) { return $NewerLoaders[$h] }
+  if (Test-NewerLoader $dll) { return "newer than $LoaderVersion ($($h.Substring(0, 12)))" }
   return "unknown ($($h.Substring(0, 12)))"
 }
 # What the mod loader wrote at the last start from this folder: when, by which program, and whether the game took the mod's files.
@@ -60,7 +61,7 @@ foreach ($m in $dirs) {
     Out-Line "    last start with this loader: $($l.Time.ToString('yyyy-MM-dd HH:mm')), $($l.Exe)$(if ($l.Time -le $since) { ' (before the last install of this mod)' })"
     Out-Line "      the game took the mod's files: $(if ($l.Got.Count -eq 2) { 'yes, both' } elseif ($l.Got.Count) { 'only one of the two' } else { 'no (or it was closed before your save was loaded)' })"
   }
-  if (-not $bad.Count -and -not $took -and (Test-UnknownLoader $m)) { Out-Line "    this build of the mod loader isn't known to this mod. It is fine if it is vicerpf-modloader 0.2 or newer. If garages stay one-car, delete vicerpf_mods.dll there and run Install Two-Car Garages.bat." Yellow }
+  if (-not $bad.Count -and -not $took -and (Test-UnknownLoader $m)) { Out-Line "    this build of the mod loader isn't known to this mod. It is fine if it is $(Get-LoaderNeed $m) or newer. If garages stay one-car, delete vicerpf_mods.dll there and run Install Two-Car Garages.bat." Yellow }
   if (-not $bad.Count -and -not $took) {
     if ("$($labels[$m.ToLower()])" -cmatch 'ReVIctory') { [void]$todo.Add('ReVIctory only loads mods with VICTORY_MODS=1: set it under Launch Overrides in its launcher.') }
     elseif ("$($labels[$m.ToLower()])" -match 'Nerr') { [void]$todo.Add("Nerr's larp only loads mods when 'Load local DLL and ASI mods' is on, on its Mods page.") }

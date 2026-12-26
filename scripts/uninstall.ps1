@@ -50,14 +50,14 @@ foreach ($m in @($rec.Mods | Sort-Object { if ($_.Method -eq 'vicerpf') { 1 } el
   $looseLeft = Test-Path -LiteralPath (Join-Path $m.Path 'loose')          # other mods' loose files still need the loader
   $kept = Join-Path $m.Path $KeptLoader
   $isKept = (Test-Path -LiteralPath $kept) -and (Test-Official (Get-FileHash -LiteralPath $kept -Algorithm SHA256).Hash.ToLower())   # anything else isn't from here
-  if (($m.AddedLoader -or $isKept) -and $left.Count -eq 0 -and -not $looseLeft) {
-    $dll = Join-Path $m.Path 'vicerpf_mods.dll'
+  $dll = Join-Path $m.Path 'vicerpf_mods.dll'
+  if (($m.AddedLoader -or $isKept -or (Get-Sha $dll) -eq $PatchedLoaderSha256) -and $left.Count -eq 0 -and -not $looseLeft) {
     $h = if (Test-Path -LiteralPath $dll) { (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLower() } else { '' }
     if ($h -and $isKept -and (Get-FileHash -LiteralPath $kept -Algorithm SHA256).Hash.ToLower() -eq $h) {   # it was never replaced
       Remove-Item -LiteralPath $kept -Force; Write-Ok 'the mod loader that was there before is still in place'; continue
     }
     if (-not $h -and $isKept) { [IO.File]::Move($kept, $dll); Write-Ok 'put back the mod loader that was there before' }
-    elseif ($h -and $h -eq (Get-RecordedLoader $m)) {        # still the one the installer put there
+    elseif ($h -and ($h -eq (Get-RecordedLoader $m) -or $h -eq $PatchedLoaderSha256)) {   # still the one this mod put there
       Remove-Item -LiteralPath $dll -Force
       if ($isKept) { [IO.File]::Move($kept, $dll); Write-Ok 'put back the mod loader that was there before'; continue }
       if (Test-Path -LiteralPath $rpf) { Remove-Item -LiteralPath $rpf -Recurse -Force }

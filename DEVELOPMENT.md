@@ -3,7 +3,7 @@
 Turns 11 one-car garages into the game's own two-car garages. It edits two small game data files and one value per owned garage in
 story saves. No code of this mod runs while the game runs. What players see, install options and history: [README](README.md).
 
-State: 1.1.8, for game build 1.0.2.1. What was never tested is under "Known limits".
+State: 1.1.9, for game build 1.0.2.1. What was never tested is under "Known limits".
 
 ## The one rule: saves first, mod files last
 
@@ -55,7 +55,6 @@ the order was the other way round. Never put it back.
 | `scripts/uninstall.ps1` | Undoes what the install record lists. Never changes saves |
 | `scripts/twocar.js` | Node helper: builds the edit, checks the save core, upgrades and recovers saves. `look` only reads, for the report |
 | `data/garages.json` | The 11 garages: property id, catalog template, both spots. Its `version` field is not used by anything |
-| `loader/` | Mod loader 0.2.1 plus the larp-more-better fix, with licences |
 | `dev/tests/save-writing.js` | Offline tests of save writing and recovery |
 | `dev/recorder/` | ViceHook Lua mod the spots were recorded with. Not shipped. Also holds the old, switched-off "stand-in second car" |
 | `dev/research/` | Read-only scripts: garage templates, property list, item tree in a save |
@@ -108,7 +107,7 @@ saves left alone by Fix My Saves or a dry run).
 
 Decrypting, rebuilding and signing saves is done by `savecore.js` and `wbsign.js` from the
 [GTA VI save editor](https://github.com/0x000NULL/gta6-save-editor). They are **downloaded, never bundled**: this repo and its zips hold only
-our own files and the loader, and nothing that comes from the game. Don't commit these files or put them in a zip.
+our own files, and nothing that comes from the game. The mod loader is downloaded too. Don't commit these files or put them in a zip.
 
 Both files are SHA-256 pinned (`CORE_SHA256` in `twocar.js`), because they write players' saves. If the page has other code, `extract-core`
 gives exit code 4 and nothing is changed. To update the pin:
@@ -125,7 +124,7 @@ gives exit code 4 and nothing is changed. To update the pin:
 ## Build and test
 
 There is nothing to compile. You need Windows PowerShell 5.1, Node.js 18 or newer, and your own game for the archive build. The installer gets vicerpf
-v0.5.0, the loader v0.2.1 and, if needed, Node.js by itself. Versions and hashes are at the top of `common.ps1`.
+v0.5.0, the loader v0.2.7 and, if needed, Node.js by itself. Versions and hashes are at the top of `common.ps1`.
 
 - `node dev/tests/save-writing.js`: 14 cases (blocked writes, power cuts, damaged copies). Ends with "all passed". No game needed.
 - `lua tools/test.lua` inside `dev/recorder` (Lua 5.4): the recorder against a fake game.
@@ -181,14 +180,18 @@ files, so the uninstaller also knows about half-done installs. In a mods folder:
 
 ## Launchers and script hosts
 
-- The mod needs no ViceHook, VISE or Kerosene. It needs vicerpf-modloader 0.2 or newer. Only the recorder needs ViceHook (0.9.1 or newer).
-- larp-more-better: the official loader up to v0.2.6 starts but doesn't hook the game there. The bundled one does. Official v0.2.7 does too, and that is
-  enough for this mod: on larp-more-better 0.8.1 it read both of our archives and loaded into the world (2026-12-25, a copied save; no second car was
-  parked in that run). Next version: pin v0.2.7, let the installer replace the bundled hash, and delete `loader/`. Rebuilt archives, which this mod
-  doesn't use, still need [pull request 1](https://github.com/0x000NULL/vicerpf-modloader/pull/1).
+- The mod needs no ViceHook, VISE or Kerosene. It needs vicerpf-modloader 0.2 or newer, in larp-more-better 0.2.7. Only the recorder needs ViceHook (0.9.1 or newer).
+- larp-more-better: the official loader hooks the game there from v0.2.7 on. Older ones start and do nothing. 1.1.2 to 1.1.8 shipped a patched 0.2.1
+  (`$PatchedLoaderSha256`), which the installer now replaces. Checked in the game 2026-12-25 on larp-more-better 0.8.1 and VODKA 0.9.2: both archives read, copied
+  save loaded, no second car parked. Not tried in the game: v0.2.7 on Mandy. Rebuilt archives, which this mod doesn't use, still need
+  [pull request 1](https://github.com/0x000NULL/vicerpf-modloader/pull/1).
+- A new loader release: move the old pin into `$OlderLoaders`, set the new version and hash. Leave `$LmbLoader` as it is: it is the first version
+  that works in larp-more-better, and older ones are called too old there. Until then the installer knows the new one by its signature
+  (`Test-NewerLoader`: a valid one by the loader's author, on a file with a hash we don't know) and leaves it alone.
+- The record's `Loader` is the hash of the loader that is ours in that folder now. It changes only after the new one is in place.
 - larp-more-better reads mods from `mods`, `bin\mods` and `%LOCALAPPDATA%\larp\mods`, in that order, and loads only the first file of each name. Its
   saves are in `data` beside it, unless `[overrides] LARP_DATA_DIR` in `lmb.toml` says otherwise. `[mods] clean_launch = true` means it loads no
-  mods. The installer reads that file and never writes it. Don't put the bundled loader into `%LOCALAPPDATA%\larp\mods` "to be safe": every
+  mods. The installer reads that file and never writes it. Don't put the loader into `%LOCALAPPDATA%\larp\mods` "to be safe": every
   larp-more-better on the PC would then load the mod, also ones whose saves aren't upgraded.
 - VODKA can switch mods off, and a new mod profile there starts with everything off. It can't load loose files from a real drive G:.
   larp-more-better can't from G: or T: (both from the launchers' code, not tried).
@@ -233,7 +236,7 @@ Measured in larp-more-better: 1.9 to 2.0 microseconds a file read (1.8 to 1.9 wi
 2. Run the tests, a dry run, and the checklists that apply.
 3. Zip with the maintainer's packaging script. It takes the version from `common.ps1`, puts Windows line endings in `.bat` and `.ps1`, refuses
    anything but plain ASCII in those two and the maintainer's Windows user name in any file, and writes a `.sha256`.
-   By hand: a `TwoCarGarages/` folder with the four `.bat` files, `LICENSE`, `README.md`, `data/`, `loader/` and `scripts/`. **Never** `dev/`, game files, built archives, saves or the save core.
+   By hand: a `TwoCarGarages/` folder with the four `.bat` files, `LICENSE`, `README.md`, `data/` and `scripts/`. **Never** `dev/`, game files, built archives, saves or the save core.
 4. Unzip it and run it once from there. Tag `vX.Y.Z` and attach the zip and its `.sha256`.
 
 To add a garage: record both spots with the recorder (its `mod` folder goes to `scripts\twocar` beside `ViceMenu.asi`), add it to `data/garages.json` (headings there run from -pi to pi, the recorder writes 0 to 2 pi), and find its
