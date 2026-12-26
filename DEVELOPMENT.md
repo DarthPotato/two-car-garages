@@ -182,9 +182,10 @@ files, so the uninstaller also knows about half-done installs. In a mods folder:
 ## Launchers and script hosts
 
 - The mod needs no ViceHook, VISE or Kerosene. It needs vicerpf-modloader 0.2 or newer. Only the recorder needs ViceHook (0.9.1 or newer).
-- larp-more-better: the official loader starts but doesn't hook the game there. The bundled one does
-  ([pull request 1](https://github.com/0x000NULL/vicerpf-modloader/pull/1)). When a release has the fix: pin that one, let the installer replace the
-  bundled hash, and delete `loader/`.
+- larp-more-better: the official loader up to v0.2.6 starts but doesn't hook the game there. The bundled one does. Official v0.2.7 does too, and that is
+  enough for this mod: on larp-more-better 0.8.1 it read both of our archives and loaded into the world (2026-12-25, a copied save; no second car was
+  parked in that run). Next version: pin v0.2.7, let the installer replace the bundled hash, and delete `loader/`. Rebuilt archives, which this mod
+  doesn't use, still need [pull request 1](https://github.com/0x000NULL/vicerpf-modloader/pull/1).
 - larp-more-better reads mods from `mods`, `bin\mods` and `%LOCALAPPDATA%\larp\mods`, in that order, and loads only the first file of each name. Its
   saves are in `data` beside it, unless `[overrides] LARP_DATA_DIR` in `lmb.toml` says otherwise. `[mods] clean_launch = true` means it loads no
   mods. The installer reads that file and never writes it. Don't put the bundled loader into `%LOCALAPPDATA%\larp\mods` "to be safe": every
