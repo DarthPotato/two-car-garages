@@ -227,6 +227,8 @@ Backups from before 1.1.2 have the saves folder in their name instead.
 1.1.9 changes which mod loader the installer uses, and what it says about Mandy. The two mod files are the same. With the official v0.2.7,
 larp-more-better 0.8.1 and VODKA 0.9.2 read both of the mod's archives and loaded a copied save into the world (VODKA with VISE 1.0.0 and our other
 mods beside it). We didn't park a second car in those runs.
+27 December, same files and loader: on Anachronic 1.0.1 and larp-more-better 0.9.1 (both with VISE 1.1.0) a second car was parked and saved, and no car
+in the save lost its garage. On larp-more-better the game was closed and started again after that, and both cars were still there.
 The installer ran in stand-in launcher folders with made-up saves: with no loader, 0.1.1, 0.2.0, 0.2.1, 0.2.6, 0.2.7, our own older build, an
 unknown one and a switched-off one, most of them also over 1.1.8, and uninstalled again. For Mandy, dragging in its two folders also ran only
 in stand-in folders. The game run on Mandy had the files copied in by hand and loader 0.2.1.
