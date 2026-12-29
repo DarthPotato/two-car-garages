@@ -1,5 +1,7 @@
 # Two-Car Garages
 
+![Two-Car Garages: two cars in one garage](docs/title.jpg)
+
 You can easily squeeze two cars into those 1-car garages they sell, so why don't we do that and almost double the
 number of vehicles we can register?
 
